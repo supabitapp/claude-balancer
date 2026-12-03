@@ -365,13 +365,15 @@ func (s *server) claudeMessagesHTTP(w http.ResponseWriter, r *http.Request) {
 	refreshed := map[string]bool{}
 	var overloadHeader http.Header
 	var overloadBody []byte
+	var refusal *claudeModelRefusal
+	lastResort := false
 	for attempt := 0; attempt <= claudeMaxFailoverAttempt; attempt++ {
 		selectionSkip := skip
 		if len(fastRejected) > 0 {
 			selectionSkip = maps.Clone(skip)
 			maps.Copy(selectionSkip, fastRejected)
 		}
-		account := s.selectClaudeAccountForModel(owners, selectionSkip, parsed.Model, fast)
+		account := s.selectClaudeAccountForModel(owners, selectionSkip, parsed.Model, fast, lastResort)
 		if account == nil {
 			if fast && s.claudeAccountAvailable(skip, parsed.Model) {
 				writeClaudeFastUnavailable(w, s.claudeFastRetryAfter(time.Now()))
@@ -385,6 +387,17 @@ func (s *server) claudeMessagesHTTP(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Retry-After", strconv.FormatInt(int64((retryAfter+time.Second-1)/time.Second), 10))
 				writeError(w, http.StatusTooManyRequests, "Claude model is temporarily unavailable")
 				return
+			}
+			if s.claudeModelRefusedEverywhere(parsed.Model, time.Now()) {
+				if refusal != nil {
+					refusal.write(w)
+					return
+				}
+				if !lastResort {
+					lastResort = true
+					attempt--
+					continue
+				}
 			}
 			writeError(w, http.StatusServiceUnavailable, "no Claude account available")
 			return
@@ -449,10 +462,18 @@ func (s *server) claudeMessagesHTTP(w http.ResponseWriter, r *http.Request) {
 				response.Body = &claudeStreamReadCloser{Reader: io.MultiReader(bytes.NewReader(bootstrap), stream), stream: stream}
 			}
 		}
-		if fast && (response.StatusCode == http.StatusTooManyRequests || response.StatusCode == http.StatusBadRequest) {
+		failed := response.StatusCode < 200 || response.StatusCode >= 300
+		var failureBody []byte
+		failureComplete := false
+		if failed {
 			data, readErr := io.ReadAll(io.LimitReader(response.Body, claudeMaxResponseBody+1))
 			response.Body.Close()
-			if readErr != nil || len(data) > claudeMaxResponseBody {
+			response.Body = io.NopCloser(bytes.NewReader(data))
+			failureBody = data
+			failureComplete = readErr == nil && len(data) <= claudeMaxResponseBody
+		}
+		if fast && (response.StatusCode == http.StatusTooManyRequests || response.StatusCode == http.StatusBadRequest) {
+			if !failureComplete {
 				skip[claudeAccountID(account)] = true
 				if attempt < claudeMaxFailoverAttempt {
 					continue
@@ -460,45 +481,39 @@ func (s *server) claudeMessagesHTTP(w http.ResponseWriter, r *http.Request) {
 				writeError(w, http.StatusBadGateway, "Claude upstream unavailable")
 				return
 			}
-			if claudeFastRejection(response.StatusCode, response.Header, data) {
+			if claudeFastRejection(response.StatusCode, response.Header, failureBody) {
 				s.blockClaudeFast(account, parsed.Model, response)
 				fastRejected[claudeAccountID(account)] = true
 				attempt--
 				continue
 			}
-			response.Body = io.NopCloser(bytes.NewReader(data))
 		}
-		var failureBody []byte
-		if claudeSafeFailoverStatus(response.StatusCode) && attempt < claudeMaxFailoverAttempt {
-			data, readErr := io.ReadAll(io.LimitReader(response.Body, claudeMaxResponseBody+1))
-			response.Body.Close()
+		if failureComplete && claudeModelRefused(response.StatusCode, response.Header, failureBody) {
+			s.refuseClaudeModel(account, parsed.Model, response.StatusCode)
+			refusal = &claudeModelRefusal{status: response.StatusCode, header: response.Header, body: failureBody}
+			if lastResort {
+				refusal.write(w)
+				return
+			}
+			skip[claudeAccountID(account)] = true
+			attempt--
+			continue
+		}
+		if failureComplete && claudeSafeFailoverStatus(response.StatusCode) && attempt < claudeMaxFailoverAttempt && claudeShouldFailover(response.StatusCode, response.Header, failureBody) {
+			if claudeOverloaded(response.StatusCode, failureBody) {
+				overloadHeader, overloadBody = response.Header, claudeRetryableOverload(response.StatusCode, failureBody)
+			}
 			scope := claude429Model
 			if response.StatusCode == http.StatusTooManyRequests {
-				scope = claude429ScopeFor(response.Header, data)
+				scope = claude429ScopeFor(response.Header, failureBody)
 			}
-			if readErr == nil && len(data) <= claudeMaxResponseBody && claudeShouldFailover(response.StatusCode, response.Header, data) {
-				if claudeOverloaded(response.StatusCode, data) {
-					overloadHeader, overloadBody = response.Header, claudeRetryableOverload(response.StatusCode, data)
-				}
-				if scope == claude429Credential {
-					account.rateLimitedClaude(response.Header)
-				} else if scope == claude429Model {
-					account.coolModel(parsed.Model, response.Header)
-				}
-				skip[claudeAccountID(account)] = true
-				continue
+			if scope == claude429Credential {
+				account.rateLimitedClaude(response.Header)
+			} else if scope == claude429Model {
+				account.coolModel(parsed.Model, response.Header)
 			}
-			failureBody = data
-			response.Body = io.NopCloser(bytes.NewReader(data))
-		}
-		failed := response.StatusCode < 200 || response.StatusCode >= 300
-		if failed && failureBody == nil {
-			data, readErr := io.ReadAll(io.LimitReader(response.Body, claudeMaxResponseBody+1))
-			response.Body.Close()
-			response.Body = io.NopCloser(bytes.NewReader(data))
-			if readErr == nil && len(data) <= claudeMaxResponseBody {
-				failureBody = data
-			}
+			skip[claudeAccountID(account)] = true
+			continue
 		}
 		if failed && claudeOverloaded(response.StatusCode, failureBody) {
 			account.observeClaudeHeaders(response.Header)
@@ -680,7 +695,7 @@ func (s *server) claudeModels(w http.ResponseWriter, r *http.Request) {
 	skip := map[string]bool{}
 	refreshed := map[string]bool{}
 	for attempt := 0; attempt <= claudeMaxFailoverAttempt; attempt++ {
-		account := s.selectClaudeAccountForModel(nil, skip, "", false)
+		account := s.selectClaudeAccountForModel(nil, skip, "", false, false)
 		if account == nil {
 			writeError(w, http.StatusServiceUnavailable, "no Claude account available")
 			return
@@ -773,7 +788,7 @@ func (s *server) claudeRouteWriteOwner(route claudeRoute, model string) (string,
 }
 
 func (s *server) selectClaudeAccount(owners []string, skip map[string]bool) *Account {
-	return s.selectClaudeAccountForModel(owners, skip, "", false)
+	return s.selectClaudeAccountForModel(owners, skip, "", false, false)
 }
 
 func (s *server) claudeModelRetryAfter(model string) time.Duration {
@@ -785,7 +800,7 @@ func (s *server) claudeModelRetryAfter(model string) time.Duration {
 	var eligible bool
 	for _, account := range s.pool.all() {
 		candidate := account.routingCandidate()
-		if !strings.EqualFold(candidate.provider, "claude") || candidate.id == "" || candidate.paused || candidate.reauth != "" || now.Before(candidate.cooldown) {
+		if !strings.EqualFold(candidate.provider, "claude") || candidate.id == "" || candidate.paused || candidate.reauth != "" || now.Before(candidate.cooldown) || account.modelRefused(model, now) {
 			continue
 		}
 		eligible = true
@@ -807,14 +822,14 @@ func (s *server) claudeModelRetryAfter(model string) time.Duration {
 	return time.Until(retryAt)
 }
 
-func (s *server) selectClaudeAccountForModel(owners []string, skip map[string]bool, model string, fast bool) *Account {
+func (s *server) selectClaudeAccountForModel(owners []string, skip map[string]bool, model string, fast, includeRefused bool) *Account {
 	if s == nil || s.pool == nil {
 		return nil
 	}
 	now := time.Now()
 	accounts := s.pool.all()
 	eligible := func(a *Account) bool {
-		return claudeAccountEligible(a, skip, model, fast, now)
+		return claudeAccountEligible(a, skip, model, fast, now) && (includeRefused || !a.modelRefused(model, now))
 	}
 	for _, owner := range owners {
 		for _, account := range accounts {
@@ -869,7 +884,7 @@ func claudeAccountEligible(a *Account, skip map[string]bool, model string, fast 
 func (s *server) claudeAccountAvailable(skip map[string]bool, model string) bool {
 	now := time.Now()
 	for _, account := range s.pool.all() {
-		if claudeAccountEligible(account, skip, model, false, now) {
+		if claudeAccountEligible(account, skip, model, false, now) && !account.modelRefused(model, now) {
 			return true
 		}
 	}
@@ -1187,9 +1202,8 @@ func (a *Account) modelCooldownUntil(model string) time.Time {
 func (a *Account) successfulClaudeModel(model string) {
 	model = canonicalClaudeModel(model)
 	a.mu.Lock()
-	if a.modelCooldownAttempts != nil {
-		delete(a.modelCooldownAttempts, model)
-	}
+	delete(a.modelCooldownAttempts, model)
+	delete(a.modelRefusedUntil, model)
 	a.mu.Unlock()
 }
 

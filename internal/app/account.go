@@ -46,6 +46,7 @@ type Account struct {
 	cooldown              time.Time
 	modelCooldown         map[string]time.Time
 	modelCooldownAttempts map[string]int
+	modelRefusedUntil     map[string]time.Time
 	planType              string
 	primary               window
 	secondary             window

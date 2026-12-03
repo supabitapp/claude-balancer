@@ -12,8 +12,8 @@ Each account has a routing mode (`normal`, `priority`, or `paused`), a
 credential state, model-level cooldowns, and the latest five-hour, seven-day,
 and Fable-specific seven-day usage windows. Selection removes paused,
 reauthentication-required, cooldown, and exhausted accounts before comparing
-priority and available capacity. Fable requests also require an account with
-remaining Fable-scoped capacity. Included quota is preferred. A positive
+priority and available capacity. Fable requests also skip an account whose
+Fable-scoped window is exhausted. Included quota is preferred. A positive
 credit balance can be used only when no eligible account has included quota and
 spend limits allow it.
 
@@ -71,9 +71,7 @@ The upstream error determines the scope of a cooldown:
 - A temporary upstream transport failure is request-scoped and does not poison
   an account.
 - Invalid input, permission errors, and other request-scoped failures are
-  returned as-is. They do not rotate accounts or poison a pool. A model that is
-  unavailable on one account can be cooled down for that account when the
-  upstream identifies it as an account capability failure.
+  returned as-is. They do not rotate accounts or poison a pool.
 
 `401` starts a credential refresh. A successful refresh retries the setup once.
 An `invalid_grant` or otherwise terminal refresh result marks the account for
@@ -104,6 +102,28 @@ overload errors on Opus requests sent through a gateway, but it retries other
 overload. An overload after streamed output stays in the stream unchanged.
 Claude Code retries a stream error that has no HTTP status only when it is
 typed as an overload.
+
+## Model access
+
+Plans differ in which models they include. A Pro account reports no Fable
+window, and Claude can refuse a model on one account that another account
+serves. Claude refuses a model in three ways:
+
+- `404` with type `not_found_error` and `model:` in the message.
+- `403` with type `permission_error` and `model:` in the message.
+- `429` with `error.details.error_code` set to `credits_required`, when neither
+  the five-hour nor the seven-day window is rejected.
+
+A refusal moves the request to the next account without spending the failover
+budget, and that account is skipped for that model for one hour. Its other
+models keep routing. The dashboard records a `model unavailable` event.
+
+The client receives Claude's refusal unchanged only when every account that is
+not paused or waiting for sign-in has refused the model. While an account that
+has not refused is waiting for a limit, the client receives a retryable error
+instead. Later requests in the same hour send one request to an account that
+refused, so the answer stays Claude's own. An account that serves the model
+again is cleared at once.
 
 ## Fast mode
 
