@@ -47,6 +47,7 @@ func TestClaudeProfilePlanMarksAccountsWithoutSubscriptionFree(t *testing.T) {
 	}{
 		{name: "max", profile: `{"account":{"has_claude_max":true},"organization":{"organization_type":"claude_max","rate_limit_tier":"default_claude_max_20x"}}`, want: "default_claude_max_20x"},
 		{name: "pro", profile: `{"account":{"has_claude_pro":true},"organization":{"organization_type":"claude_pro"}}`, want: "claude_pro"},
+		{name: "pro with shared tier", profile: `{"account":{"has_claude_pro":true},"organization":{"organization_type":"claude_pro","rate_limit_tier":"default_claude_ai"}}`, want: "claude_pro"},
 		{name: "team", profile: `{"organization":{"organization_type":"claude_team","rate_limit_tier":"default_claude_team"}}`, want: "default_claude_team"},
 		{name: "no subscription", profile: `{"organization":{"organization_type":"claude_free","rate_limit_tier":"default_claude_ai"}}`, want: "free"},
 		{name: "unknown type with subscription flag", profile: `{"account":{"has_claude_max":true},"organization":{"organization_type":"claude_max_plus"}}`, want: "claude_max_plus"},
