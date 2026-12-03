@@ -30,6 +30,8 @@ const (
 	claudeOAuthPort     = 54545
 	claudeOAuthPath     = "/callback"
 
+	claudeSharedRateLimitTier = "default_claude_ai"
+
 	defaultLoginLifetime     = 30 * 24 * time.Hour
 	maxReportedLoginLifetime = 10 * 365 * 24 * time.Hour
 )
@@ -718,7 +720,7 @@ func claudeProfilePlan(profile *claudeOAuthProfile) string {
 		profile.Organization.RateLimitTier,
 		profile.Organization.OrganizationType,
 	} {
-		if plan := strings.TrimSpace(candidate); plan != "" {
+		if plan := strings.TrimSpace(candidate); plan != "" && plan != claudeSharedRateLimitTier {
 			return plan
 		}
 	}

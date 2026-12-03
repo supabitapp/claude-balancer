@@ -21,7 +21,10 @@ Accounts without a Claude subscription are shown on the dashboard but never
 routed. The plan poll marks an account `free` when its OAuth profile reports
 neither Max nor Pro and an organization type other than `claude_max`,
 `claude_pro`, `claude_team`, or `claude_enterprise`. A profile without an
-organization type is never classified as free.
+organization type is never classified as free. Otherwise the plan is the
+profile's rate-limit tier. Pro and free accounts share the tier
+`default_claude_ai`, so a Pro account takes its organization type,
+`claude_pro`, instead.
 
 The established owner of a conversation outranks account priority. The affinity
 key combines provider, model, session ID, and agent ID. The router reads these
