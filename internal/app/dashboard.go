@@ -793,16 +793,19 @@ func dashboardResetCredits(now time.Time, credits []resetCreditStatsResponse) []
 		if credit.ExpiresAt != nil && !credit.ExpiresAt.After(now) {
 			continue
 		}
+		label := cmp.Or(credit.Label, "Banked reset")
+		expiry := "Does not expire"
+		if credit.ExpiresAt != nil {
+			expiry = "Expires in " + short(credit.ExpiresAt.Sub(now)) + " at " + credit.ExpiresAt.UTC().Format("2006-01-02 15:04 UTC")
+		}
+		line := fmt.Sprintf("%d × %s. %s", credit.ResetsLeft, label, expiry)
 		index := slices.IndexFunc(views, func(view dashboardResetCreditView) bool { return view.Kind == credit.Kind })
 		if index < 0 {
-			index = len(views)
-			views = append(views, dashboardResetCreditView{Label: cmp.Or(credit.Label, "Banked reset"), Kind: credit.Kind, ID: credit.id})
+			views = append(views, dashboardResetCreditView{ID: credit.id, Label: label, Kind: credit.Kind, Count: credit.ResetsLeft, Info: line})
+			continue
 		}
 		views[index].Count += credit.ResetsLeft
-		if views[index].Info != "" {
-			views[index].Info += "\n"
-		}
-		views[index].Info += dashboardResetLine(now, credit)
+		views[index].Info += "\n" + line
 	}
 	return views
 }
@@ -900,14 +903,6 @@ func dashboardLatencyInfo(ttfb, total time.Duration) string {
 		return ""
 	}
 	return "First byte: " + formatLatency(ttfb) + "\nTotal: " + formatLatency(total)
-}
-
-func dashboardResetLine(now time.Time, credit resetCreditStatsResponse) string {
-	line := "Does not expire"
-	if credit.ExpiresAt != nil {
-		line = "Expires in " + short(credit.ExpiresAt.Sub(now)) + " at " + credit.ExpiresAt.UTC().Format("2006-01-02 15:04 UTC")
-	}
-	return fmt.Sprintf("%d × %s. %s", credit.ResetsLeft, cmp.Or(credit.Label, "Banked reset"), line)
 }
 
 func dashboardPlan(plan string) string {
