@@ -253,3 +253,22 @@ func TestRateLimitedUsageBacksOffAndStillLearnsPlan(t *testing.T) {
 		t.Fatal("a successful poll did not clear the backoff")
 	}
 }
+
+func TestDashboardResetCreditsBeforeAndWithoutGrantIDs(t *testing.T) {
+	srv, account := newResetCreditServer(t, &resetCreditUpstream{})
+	account.resetCredits = resetCreditState{known: true, count: 4}
+	public := httptest.NewRecorder()
+	srv.dashboardPage(public, httptest.NewRequest(http.MethodGet, "/dashboard", nil))
+	if body := public.Body.String(); !strings.Contains(body, "<td>4</td>") {
+		t.Fatalf("count-only balance is not shown: %s", body)
+	}
+	account.adoptResetCredits(time.Now(), 3, []resetCredit{
+		{Label: "Weekly reset", ResetsLeft: 1, Type: "full"},
+		{ID: "weekly_c", Label: "Weekly reset", ResetsLeft: 2, Type: "full"},
+	})
+	admin := httptest.NewRecorder()
+	srv.renderAdmin(admin, httptest.NewRequest(http.MethodGet, "/admin", nil), adminSession{}, "", "", http.StatusOK)
+	if body := admin.Body.String(); !strings.Contains(body, `name="credit" value="weekly_c"`) || !strings.Contains(body, `>reset all <span class="reset-count">×3</span></button>`) {
+		t.Fatalf("admin reset button does not target the grant with an id: %s", body)
+	}
+}

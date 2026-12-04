@@ -459,7 +459,7 @@ func (s *server) dashboardAt(now time.Time, private bool) dashboardView {
 		}
 		banked := "--"
 		if account.BankedResets != nil {
-			banked = "0"
+			banked = dashboardNumber(*account.BankedResets)
 		}
 		usage := snapshot.Accounts[account.ID]
 		monthlyBurnInfo := priceInfo
@@ -492,9 +492,6 @@ func (s *server) dashboardAt(now time.Time, private bool) dashboardView {
 		if private {
 			view.ID = account.ID
 			view.Mode = account.RoutingMode
-			for index := range view.ResetCredits {
-				view.ResetCredits[index].AccountID, view.ResetCredits[index].Account = account.ID, name
-			}
 		}
 		accounts = append(accounts, view)
 	}
@@ -778,13 +775,11 @@ func privateDashboardThreadInfo(thread ThreadSnapshot) string {
 }
 
 type dashboardResetCreditView struct {
-	AccountID string
-	Account   string
-	ID        string
-	Label     string
-	Kind      string
-	Count     int64
-	Info      string
+	ID    string
+	Label string
+	Kind  string
+	Count int64
+	Info  string
 }
 
 func dashboardResetCredits(now time.Time, credits []resetCreditStatsResponse) []dashboardResetCreditView {
@@ -804,6 +799,7 @@ func dashboardResetCredits(now time.Time, credits []resetCreditStatsResponse) []
 			views = append(views, dashboardResetCreditView{ID: credit.id, Label: label, Kind: credit.Kind, Count: credit.ResetsLeft, Info: line})
 			continue
 		}
+		views[index].ID = cmp.Or(views[index].ID, credit.id)
 		views[index].Count += credit.ResetsLeft
 		views[index].Info += "\n" + line
 	}
