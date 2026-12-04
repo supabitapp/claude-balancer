@@ -102,17 +102,24 @@ func TestPollResetCreditsOffersTheNextUsableGrant(t *testing.T) {
 	if stats.BankedResets == nil || *stats.BankedResets != 5 {
 		t.Fatalf("banked resets = %v, want 5", stats.BankedResets)
 	}
-	if info := dashboardResetInfo(now, stats.ResetCredits); !strings.Contains(info, "1 × Weekly reset. Expires in") || strings.Contains(info, "Paused") {
-		t.Fatalf("tooltip = %q", info)
-	}
 	page := httptest.NewRecorder()
 	srv.renderAdmin(page, httptest.NewRequest(http.MethodGet, "/admin", nil), adminSession{}, "", "", http.StatusOK)
 	body := page.Body.String()
 	weekly, session := strings.Index(body, `name="credit" value="weekly_b"`), strings.Index(body, `name="credit" value="session_a"`)
-	if weekly < 0 || session < weekly || strings.Contains(body, `value="paused_c"`) || !strings.Contains(body, `title="Weekly reset"`) ||
-		!strings.Contains(body, ">reset all</button>") || !strings.Contains(body, ">reset 5h</button>") ||
-		strings.Count(body, ">reset Fable</button>") != 1 || strings.Contains(body, `value="fable_e"`) {
+	if weekly < 0 || session < weekly || strings.Contains(body, `value="paused_c"`) || !strings.Contains(body, `title="1 × Weekly reset. Expires in`) ||
+		!strings.Contains(body, `>reset all <span class="reset-count">×1</span></button>`) ||
+		!strings.Contains(body, `>reset 5h <span class="reset-count">×2</span></button>`) ||
+		strings.Count(body, `>reset Fable <span class="reset-count">×2</span></button>`) != 1 || strings.Contains(body, `value="fable_e"`) {
 		t.Fatalf("admin page reset buttons are wrong: %s", body)
+	}
+	public := httptest.NewRecorder()
+	srv.dashboardPage(public, httptest.NewRequest(http.MethodGet, "/dashboard", nil))
+	body = public.Body.String()
+	if !strings.Contains(body, `>all <span class="reset-count">×1</span></span><span class="dot">·</span>`) ||
+		!strings.Contains(body, `>5h <span class="reset-count">×2</span>`) || !strings.Contains(body, `>Fable <span class="reset-count">×2</span>`) ||
+		!strings.Contains(body, "data-tooltip=\"1 × Fable reset. Does not expire\n1 × Second Fable reset. Does not expire\"") ||
+		strings.Contains(body, "weekly_b") || strings.Contains(body, "Paused") {
+		t.Fatalf("public dashboard reset credits are wrong: %s", body)
 	}
 }
 

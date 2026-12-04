@@ -13,6 +13,7 @@ section { margin-top: 1rem }
 #summary, #keys-summary { margin-left: .5rem; font-weight: 400; letter-spacing: normal; text-transform: none; white-space: nowrap }
 #summary, #keys-summary, td, dd { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace }
 .dot { margin: 0 .35rem; color: var(--text-muted) }
+.reset-count { color: var(--text-main) }
 #stream-status { margin-left: .5rem; font-weight: 400; letter-spacing: normal; text-transform: none }
 #stream-status[data-state="live"] { color: var(--green-11) }
 #stream-status[data-state="connecting"], #stream-status[data-state="reconnecting"] { color: var(--amber-11) }

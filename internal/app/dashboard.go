@@ -85,7 +85,6 @@ type dashboardAccountView struct {
 	Fable           string
 	Weekly          string
 	Banked          string
-	BankedInfo      string
 	Credits         string
 	CreditsInfo     string
 	ResetIn         string
@@ -460,9 +459,8 @@ func (s *server) dashboardAt(now time.Time, private bool) dashboardView {
 		}
 		banked := "--"
 		if account.BankedResets != nil {
-			banked = dashboardNumber(*account.BankedResets)
+			banked = "0"
 		}
-		bankedInfo := dashboardResetInfo(now, account.ResetCredits)
 		usage := snapshot.Accounts[account.ID]
 		monthlyBurnInfo := priceInfo
 		if usage.UnpricedResponses > 0 {
@@ -481,7 +479,7 @@ func (s *server) dashboardAt(now time.Time, private bool) dashboardView {
 			Fable:           fable,
 			Weekly:          weekly,
 			Banked:          banked,
-			BankedInfo:      bankedInfo,
+			ResetCredits:    dashboardResetCredits(now, account.ResetCredits),
 			Credits:         dashboardCreditBalance(account.Credits),
 			CreditsInfo:     dashboardCreditInfo(account.Credits),
 			ResetIn:         account.ResetIn,
@@ -494,7 +492,9 @@ func (s *server) dashboardAt(now time.Time, private bool) dashboardView {
 		if private {
 			view.ID = account.ID
 			view.Mode = account.RoutingMode
-			view.ResetCredits = dashboardResetCredits(now, account.ID, view.Name, account.ResetCredits)
+			for index := range view.ResetCredits {
+				view.ResetCredits[index].AccountID, view.ResetCredits[index].Account = account.ID, name
+			}
 		}
 		accounts = append(accounts, view)
 	}
@@ -783,22 +783,26 @@ type dashboardResetCreditView struct {
 	ID        string
 	Label     string
 	Kind      string
+	Count     int64
+	Info      string
 }
 
-func dashboardResetCredits(now time.Time, accountID, account string, credits []resetCreditStatsResponse) []dashboardResetCreditView {
+func dashboardResetCredits(now time.Time, credits []resetCreditStatsResponse) []dashboardResetCreditView {
 	var views []dashboardResetCreditView
 	for _, credit := range credits {
-		if credit.id == "" || (credit.ExpiresAt != nil && !credit.ExpiresAt.After(now)) {
+		if credit.ExpiresAt != nil && !credit.ExpiresAt.After(now) {
 			continue
 		}
-		if slices.ContainsFunc(views, func(view dashboardResetCreditView) bool { return view.Kind == credit.Kind }) {
-			continue
+		index := slices.IndexFunc(views, func(view dashboardResetCreditView) bool { return view.Kind == credit.Kind })
+		if index < 0 {
+			index = len(views)
+			views = append(views, dashboardResetCreditView{Label: cmp.Or(credit.Label, "Banked reset"), Kind: credit.Kind, ID: credit.id})
 		}
-		label := credit.Label
-		if label == "" {
-			label = "Banked reset"
+		views[index].Count += credit.ResetsLeft
+		if views[index].Info != "" {
+			views[index].Info += "\n"
 		}
-		views = append(views, dashboardResetCreditView{AccountID: accountID, Account: account, ID: credit.id, Label: label, Kind: credit.Kind})
+		views[index].Info += dashboardResetLine(now, credit)
 	}
 	return views
 }
@@ -898,22 +902,12 @@ func dashboardLatencyInfo(ttfb, total time.Duration) string {
 	return "First byte: " + formatLatency(ttfb) + "\nTotal: " + formatLatency(total)
 }
 
-func dashboardResetInfo(now time.Time, credits []resetCreditStatsResponse) string {
-	lines := make([]string, 0, len(credits))
-	for _, credit := range credits {
-		line := "Does not expire"
-		if credit.ExpiresAt != nil {
-			line = "Expired at " + credit.ExpiresAt.UTC().Format("2006-01-02 15:04 UTC")
-			if credit.ExpiresAt.After(now) {
-				line = "Expires in " + short(credit.ExpiresAt.Sub(now)) + " at " + credit.ExpiresAt.UTC().Format("2006-01-02 15:04 UTC")
-			}
-		}
-		if credit.Label != "" {
-			line = fmt.Sprintf("%d × %s. %s", credit.ResetsLeft, credit.Label, line)
-		}
-		lines = append(lines, line)
+func dashboardResetLine(now time.Time, credit resetCreditStatsResponse) string {
+	line := "Does not expire"
+	if credit.ExpiresAt != nil {
+		line = "Expires in " + short(credit.ExpiresAt.Sub(now)) + " at " + credit.ExpiresAt.UTC().Format("2006-01-02 15:04 UTC")
 	}
-	return strings.Join(lines, "\n")
+	return fmt.Sprintf("%d × %s. %s", credit.ResetsLeft, cmp.Or(credit.Label, "Banked reset"), line)
 }
 
 func dashboardPlan(plan string) string {

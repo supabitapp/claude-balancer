@@ -5,11 +5,13 @@ client addresses, API key names, conversation identifiers, and event metadata.
 The hidden route has no link from the public dashboard. Adding an account uses
 the `/accounts` sign-in flow.
 
-The Reset credits column shows each account's banked limit resets. When an
-account holds any, the admin dashboard adds one button per kind of reset, such
-as `reset all` or `reset Fable`, that redeems one after a confirmation naming
-it. Claude refuses a reset the account cannot use
-yet, and the dashboard reports that refusal without spending the reset.
+The Reset credits column counts each account's banked limit resets by kind, so
+one full reset and three Fable resets read `all ×1 · Fable ×3` rather than a
+total of four. The admin dashboard turns each kind into a button, such as
+`reset all ×1` or `reset Fable ×3`, that redeems one after a confirmation
+naming it. Hovering a kind lists its grants and when they expire. Claude
+refuses a reset the account cannot use yet, and the dashboard reports that
+refusal without spending the reset.
 
 ## Set or reset the password
 
