@@ -102,17 +102,24 @@ func TestPollResetCreditsOffersTheNextUsableGrant(t *testing.T) {
 	if stats.BankedResets == nil || *stats.BankedResets != 5 {
 		t.Fatalf("banked resets = %v, want 5", stats.BankedResets)
 	}
-	if info := dashboardResetInfo(now, stats.ResetCredits); !strings.Contains(info, "1 × Weekly reset. Expires in") || strings.Contains(info, "Paused") {
-		t.Fatalf("tooltip = %q", info)
-	}
 	page := httptest.NewRecorder()
 	srv.renderAdmin(page, httptest.NewRequest(http.MethodGet, "/admin", nil), adminSession{}, "", "", http.StatusOK)
 	body := page.Body.String()
 	weekly, session := strings.Index(body, `name="credit" value="weekly_b"`), strings.Index(body, `name="credit" value="session_a"`)
-	if weekly < 0 || session < weekly || strings.Contains(body, `value="paused_c"`) || !strings.Contains(body, `title="Weekly reset"`) ||
-		!strings.Contains(body, ">reset all</button>") || !strings.Contains(body, ">reset 5h</button>") ||
-		strings.Count(body, ">reset Fable</button>") != 1 || strings.Contains(body, `value="fable_e"`) {
+	if weekly < 0 || session < weekly || strings.Contains(body, `value="paused_c"`) || !strings.Contains(body, `title="1 × Weekly reset. Expires in`) ||
+		!strings.Contains(body, `>reset all <span class="reset-count">×1</span></button>`) ||
+		!strings.Contains(body, `>reset 5h <span class="reset-count">×2</span></button>`) ||
+		strings.Count(body, `>reset Fable <span class="reset-count">×2</span></button>`) != 1 || strings.Contains(body, `value="fable_e"`) {
 		t.Fatalf("admin page reset buttons are wrong: %s", body)
+	}
+	public := httptest.NewRecorder()
+	srv.dashboardPage(public, httptest.NewRequest(http.MethodGet, "/dashboard", nil))
+	body = public.Body.String()
+	if !strings.Contains(body, `>all <span class="reset-count">×1</span></span><span class="dot">·</span>`) ||
+		!strings.Contains(body, `>5h <span class="reset-count">×2</span>`) || !strings.Contains(body, `>Fable <span class="reset-count">×2</span>`) ||
+		!strings.Contains(body, "data-tooltip=\"1 × Fable reset. Does not expire\n1 × Second Fable reset. Does not expire\"") ||
+		strings.Contains(body, "weekly_b") || strings.Contains(body, "Paused") {
+		t.Fatalf("public dashboard reset credits are wrong: %s", body)
 	}
 }
 
@@ -244,5 +251,26 @@ func TestRateLimitedUsageBacksOffAndStillLearnsPlan(t *testing.T) {
 	account.notePollResult(start, nil)
 	if usage, _ := account.pollsDue(start, time.Hour); !usage {
 		t.Fatal("a successful poll did not clear the backoff")
+	}
+}
+
+func TestDashboardResetCreditsBeforeAndWithoutGrantIDs(t *testing.T) {
+	srv, account := newResetCreditServer(t, &resetCreditUpstream{})
+	account.resetCredits = resetCreditState{known: true, count: 4}
+	public := httptest.NewRecorder()
+	srv.dashboardPage(public, httptest.NewRequest(http.MethodGet, "/dashboard", nil))
+	if body := public.Body.String(); !strings.Contains(body, "<td>4</td>") {
+		t.Fatalf("count-only balance is not shown: %s", body)
+	}
+	account.adoptResetCredits(time.Now(), 4, []resetCredit{
+		{Label: "Unlisted reset", ResetsLeft: 1, Type: "full"},
+		{ID: "weekly_c", Label: "Weekly reset", ResetsLeft: 2, Type: "full"},
+		{Label: "Unlisted Fable reset", ResetsLeft: 1, Type: "full", FableOnly: true},
+	})
+	admin := httptest.NewRecorder()
+	srv.renderAdmin(admin, httptest.NewRequest(http.MethodGet, "/admin", nil), adminSession{}, "", "", http.StatusOK)
+	if body := admin.Body.String(); !strings.Contains(body, `hx-confirm="Use “Weekly reset”`) || !strings.Contains(body, `name="credit" value="weekly_c"`) ||
+		!strings.Contains(body, `>reset all <span class="reset-count">×2</span></button>`) || strings.Contains(body, "Unlisted") || strings.Contains(body, `name="credit" value=""`) {
+		t.Fatalf("admin reset buttons must only offer grants with an id: %s", body)
 	}
 }
