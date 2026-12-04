@@ -262,13 +262,15 @@ func TestDashboardResetCreditsBeforeAndWithoutGrantIDs(t *testing.T) {
 	if body := public.Body.String(); !strings.Contains(body, "<td>4</td>") {
 		t.Fatalf("count-only balance is not shown: %s", body)
 	}
-	account.adoptResetCredits(time.Now(), 3, []resetCredit{
-		{Label: "Weekly reset", ResetsLeft: 1, Type: "full"},
+	account.adoptResetCredits(time.Now(), 4, []resetCredit{
+		{Label: "Unlisted reset", ResetsLeft: 1, Type: "full"},
 		{ID: "weekly_c", Label: "Weekly reset", ResetsLeft: 2, Type: "full"},
+		{Label: "Unlisted Fable reset", ResetsLeft: 1, Type: "full", FableOnly: true},
 	})
 	admin := httptest.NewRecorder()
 	srv.renderAdmin(admin, httptest.NewRequest(http.MethodGet, "/admin", nil), adminSession{}, "", "", http.StatusOK)
-	if body := admin.Body.String(); !strings.Contains(body, `name="credit" value="weekly_c"`) || !strings.Contains(body, `>reset all <span class="reset-count">×3</span></button>`) {
-		t.Fatalf("admin reset button does not target the grant with an id: %s", body)
+	if body := admin.Body.String(); !strings.Contains(body, `hx-confirm="Use “Weekly reset”`) || !strings.Contains(body, `name="credit" value="weekly_c"`) ||
+		!strings.Contains(body, `>reset all <span class="reset-count">×2</span></button>`) || strings.Contains(body, "Unlisted") || strings.Contains(body, `name="credit" value=""`) {
+		t.Fatalf("admin reset buttons must only offer grants with an id: %s", body)
 	}
 }

@@ -785,7 +785,7 @@ type dashboardResetCreditView struct {
 func dashboardResetCredits(now time.Time, credits []resetCreditStatsResponse) []dashboardResetCreditView {
 	var views []dashboardResetCreditView
 	for _, credit := range credits {
-		if credit.ExpiresAt != nil && !credit.ExpiresAt.After(now) {
+		if credit.id == "" || (credit.ExpiresAt != nil && !credit.ExpiresAt.After(now)) {
 			continue
 		}
 		label := cmp.Or(credit.Label, "Banked reset")
@@ -799,7 +799,6 @@ func dashboardResetCredits(now time.Time, credits []resetCreditStatsResponse) []
 			views = append(views, dashboardResetCreditView{ID: credit.id, Label: label, Kind: credit.Kind, Count: credit.ResetsLeft, Info: line})
 			continue
 		}
-		views[index].ID = cmp.Or(views[index].ID, credit.id)
 		views[index].Count += credit.ResetsLeft
 		views[index].Info += "\n" + line
 	}
