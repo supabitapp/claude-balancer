@@ -905,9 +905,9 @@ func dashboardPlan(plan string) string {
 	case "":
 		return "--"
 	case "default_claude_max_20x":
-		return "Max 20x"
+		return "Ultra"
 	case "default_claude_max_5x":
-		return "Max 5x"
+		return "Max"
 	case "default_claude_pro":
 		return "Pro"
 	case "claude_max":
