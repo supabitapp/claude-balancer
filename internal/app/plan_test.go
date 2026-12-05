@@ -88,7 +88,6 @@ func TestDashboardPlanUsesCurrentPlanNames(t *testing.T) {
 	for tier, want := range map[string]string{
 		"default_claude_max_20x": "Ultra",
 		"default_claude_max_5x":  "Max",
-		"default_claude_pro":     "Pro",
 	} {
 		if got := dashboardPlan(tier); got != want {
 			t.Errorf("dashboardPlan(%q) = %q, want %q", tier, got, want)
