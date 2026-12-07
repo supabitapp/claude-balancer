@@ -503,9 +503,16 @@ func (s *server) claudeMessagesHTTP(w http.ResponseWriter, r *http.Request) {
 			if claudeOverloaded(response.StatusCode, failureBody) {
 				overloadHeader, overloadBody = response.Header, claudeRetryableOverload(response.StatusCode, failureBody)
 			}
+			s.log.Info("upstream failover",
+				"account", claudeAccountID(account),
+				"model", parsed.Model,
+				"upstream_status", response.StatusCode,
+			)
 			scope := claude429Model
 			if response.StatusCode == http.StatusTooManyRequests {
 				scope = claude429ScopeFor(response.Header, failureBody)
+			} else if response.StatusCode >= http.StatusInternalServerError {
+				scope = claude429Request
 			}
 			if scope == claude429Credential {
 				account.rateLimitedClaude(response.Header)

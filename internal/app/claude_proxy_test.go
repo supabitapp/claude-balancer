@@ -461,6 +461,33 @@ func TestClaudeOverloadIsRetryableByClient(t *testing.T) {
 	}
 }
 
+func TestClaudeServerErrorDoesNotHoldBackTheNextRequest(t *testing.T) {
+	for _, status := range []int{claudeOverloadedStatus, http.StatusInternalServerError} {
+		t.Run(fmt.Sprint(status), func(t *testing.T) {
+			fake, upstream := newClaudeFakeUpstream(t, func(_ claudeUpstreamCall, index int, w http.ResponseWriter) {
+				if index == 0 {
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(status)
+					_, _ = io.WriteString(w, `{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}`)
+					return
+				}
+				writeClaudeOK(w)
+			})
+			srv := newTestServer(t, []*Account{testAccount("account-a", 10)})
+			srv.upstream = upstream
+			srv.lookupAPIKey = func(string) (string, bool, error) { return "test", true, nil }
+			body := `{"model":"claude-fable-5-2","messages":[]}`
+			if response := sendClaudeMessage(t, srv, "session-1", body, nil); response.Code != http.StatusServiceUnavailable {
+				t.Fatalf("first status = %d, want 503: %s", response.Code, response.Body.String())
+			}
+			response := sendClaudeMessage(t, srv, "session-1", body, nil)
+			if response.Code != http.StatusOK || len(fake.snapshot()) != 2 {
+				t.Fatalf("second status = %d after %d upstream calls, want 200 from a second upstream call: %s", response.Code, len(fake.snapshot()), response.Body.String())
+			}
+		})
+	}
+}
+
 func TestClaudeFailureKeepsBytesReadBeforeUpstreamError(t *testing.T) {
 	srv := newTestServer(t, []*Account{testAccount("account-a", 10)})
 	srv.upstream = "https://upstream.test"
