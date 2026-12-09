@@ -122,17 +122,16 @@ func TestDashboardWarnsBeforeLoginExpires(t *testing.T) {
 	now := time.Date(2026, 11, 13, 12, 0, 0, 0, time.UTC)
 	for name, test := range map[string]struct {
 		expires  time.Duration
-		wantNote string
 		wantInfo string
 	}{
 		"unknown limit shows nothing": {},
 		"distant limit stays in tooltip": {expires: 20 * 24 * time.Hour,
 			wantInfo: "Sign-in ends between 2026-11-30 and 2026-12-03 UTC."},
-		"approaching earliest end warns the row": {expires: 8 * 24 * time.Hour, wantNote: "sign-in may end in 5d0h",
+		"approaching earliest end asks to sign in again": {expires: 8 * 24 * time.Hour,
 			wantInfo: "Sign-in ends between 2026-11-18 and 2026-11-21 UTC. Sign in again at /accounts to keep this account available."},
-		"inside the early window warns the row": {expires: 50 * time.Hour, wantNote: "sign-in can end any time",
+		"inside the early window asks to sign in again": {expires: 50 * time.Hour,
 			wantInfo: "Sign-in can end at any time until 2026-11-15 14:00 UTC. Sign in again at /accounts to keep this account available."},
-		"passed limit says it may be over": {expires: -time.Hour, wantNote: "sign-in may have ended",
+		"passed limit says it may be over": {expires: -time.Hour,
 			wantInfo: "Sign-in may have ended between 2026-11-10 and 2026-11-13 UTC. Sign in again at /accounts."},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -157,8 +156,8 @@ func TestDashboardWarnsBeforeLoginExpires(t *testing.T) {
 			}
 			for _, row := range rows {
 				visible := html.UnescapeString(htmlTag.ReplaceAllString(row, " "))
-				if test.wantNote == "" && strings.Contains(visible, "sign-in") || !strings.Contains(visible, test.wantNote) {
-					t.Fatalf("row text = %q, want sign-in warning %q", strings.Join(strings.Fields(visible), " "), test.wantNote)
+				if strings.Contains(visible, "sign-in") {
+					t.Fatalf("row text = %q, want sign-in details only in tooltip", strings.Join(strings.Fields(visible), " "))
 				}
 				var tooltips []string
 				for _, match := range dashboardTooltip.FindAllStringSubmatch(row, -1) {
