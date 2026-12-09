@@ -115,10 +115,11 @@ func TestClaudePlanUpdateKeepsLoginExpiry(t *testing.T) {
 var (
 	dashboardAccountRow = regexp.MustCompile(`(?s)<tr[^>]*\bid="(?:account|workspace)-[^"]*"[^>]*>.*?</tr>`)
 	dashboardTooltip    = regexp.MustCompile(`data-tooltip="([^"]*)"`)
+	statusTooltip       = regexp.MustCompile(`<td class="status"><span[^>]*\bdata-tooltip="([^"]*)"`)
 	htmlTag             = regexp.MustCompile(`<[^>]*>`)
 )
 
-func TestDashboardWarnsBeforeLoginExpires(t *testing.T) {
+func TestDashboardShowsLoginExpiryOnlyInStatusTooltip(t *testing.T) {
 	now := time.Date(2026, 11, 13, 12, 0, 0, 0, time.UTC)
 	for name, test := range map[string]struct {
 		expires  time.Duration
@@ -156,16 +157,20 @@ func TestDashboardWarnsBeforeLoginExpires(t *testing.T) {
 			}
 			for _, row := range rows {
 				visible := html.UnescapeString(htmlTag.ReplaceAllString(row, " "))
-				if strings.Contains(visible, "sign-in") {
-					t.Fatalf("row text = %q, want sign-in details only in tooltip", strings.Join(strings.Fields(visible), " "))
+				if strings.Contains(strings.ToLower(visible), "sign-in") {
+					t.Fatalf("row text = %q, want sign-in details only in the status tooltip", strings.Join(strings.Fields(visible), " "))
 				}
-				var tooltips []string
+				var status string
+				if match := statusTooltip.FindStringSubmatch(row); match != nil {
+					status = html.UnescapeString(match[1])
+				}
+				if !known && strings.Contains(status, "Sign-in") || !strings.Contains(status, test.wantInfo) {
+					t.Fatalf("status tooltip = %q, want sign-in info %q", status, test.wantInfo)
+				}
 				for _, match := range dashboardTooltip.FindAllStringSubmatch(row, -1) {
-					tooltips = append(tooltips, html.UnescapeString(match[1]))
-				}
-				hover := strings.Join(tooltips, "\n")
-				if !known && strings.Contains(hover, "Sign-in") || !strings.Contains(hover, test.wantInfo) {
-					t.Fatalf("row tooltips = %q, want sign-in info %q", hover, test.wantInfo)
+					if tooltip := html.UnescapeString(match[1]); tooltip != status && strings.Contains(tooltip, "Sign-in") {
+						t.Fatalf("tooltip %q outside the status cell mentions sign-in", tooltip)
+					}
 				}
 			}
 
