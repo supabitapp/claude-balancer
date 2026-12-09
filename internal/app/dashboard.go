@@ -80,7 +80,6 @@ type dashboardAccountView struct {
 	PlanInfo        string
 	Status          accountStatus
 	StatusInfo      string
-	LoginNote       string
 	FiveHour        string
 	Fable           string
 	Weekly          string
@@ -103,7 +102,6 @@ type dashboardWorkspaceView struct {
 	PlanInfo    string
 	Status      accountStatus
 	StatusInfo  string
-	LoginNote   string
 	Credits     string
 	CreditsInfo string
 	Limit       string
@@ -466,7 +464,7 @@ func (s *server) dashboardAt(now time.Time, private bool) dashboardView {
 		if usage.UnpricedResponses > 0 {
 			monthlyBurnInfo = "Some responses have no available price. " + monthlyBurnInfo
 		}
-		loginNote, loginInfo := dashboardLoginExpiry(now, account.LoginExpiresAt)
+		loginInfo := dashboardLoginExpiry(now, account.LoginExpiresAt)
 		view := dashboardAccountView{
 			DOMID:           dashboardDOMID("account", account.ID),
 			Name:            name,
@@ -474,7 +472,6 @@ func (s *server) dashboardAt(now time.Time, private bool) dashboardView {
 			PlanInfo:        dashboardPlanInfo(now, account.Subscription),
 			Status:          account.Status,
 			StatusInfo:      strings.TrimSpace(dashboardAccountStatusInfo(now, account) + " " + loginInfo),
-			LoginNote:       loginNote,
 			FiveHour:        fiveHour,
 			Fable:           fable,
 			Weekly:          weekly,
@@ -575,7 +572,7 @@ func (s *server) dashboardAt(now time.Time, private bool) dashboardView {
 }
 
 func newDashboardWorkspaceView(now time.Time, name string, account accountStatsResponse) dashboardWorkspaceView {
-	loginNote, loginInfo := dashboardLoginExpiry(now, account.LoginExpiresAt)
+	loginInfo := dashboardLoginExpiry(now, account.LoginExpiresAt)
 	view := dashboardWorkspaceView{
 		DOMID:       dashboardDOMID("workspace", account.ID),
 		Name:        name,
@@ -583,7 +580,6 @@ func newDashboardWorkspaceView(now time.Time, name string, account accountStatsR
 		PlanInfo:    dashboardPlanInfo(now, account.Subscription),
 		Status:      account.Status,
 		StatusInfo:  strings.TrimSpace(dashboardAccountStatusInfo(now, account) + " " + loginInfo),
-		LoginNote:   loginNote,
 		Credits:     dashboardCreditBalance(account.Credits),
 		CreditsInfo: dashboardCreditInfo(account.Credits),
 		Limit:       "--",
@@ -949,22 +945,22 @@ func dashboardStatus(status accountStatus) dashboardStatusView {
 	}
 }
 
-func dashboardLoginExpiry(now, latest time.Time) (note, info string) {
+func dashboardLoginExpiry(now, latest time.Time) string {
 	if latest.IsZero() {
-		return "", ""
+		return ""
 	}
 	earliest := latest.Add(-dashboardLoginEarlyEnd)
 	between := "between " + earliest.UTC().Format(time.DateOnly) + " and " + latest.UTC().Format(time.DateOnly) + " UTC."
 	const renew = " Sign in again at /accounts to keep this account available."
 	switch {
 	case now.Before(earliest.Add(-dashboardLoginExpiryWarning)):
-		return "", "Sign-in ends " + between
+		return "Sign-in ends " + between
 	case now.Before(earliest):
-		return "sign-in may end in " + short(earliest.Sub(now)), "Sign-in ends " + between + renew
+		return "Sign-in ends " + between + renew
 	case now.Before(latest):
-		return "sign-in can end any time", "Sign-in can end at any time until " + latest.UTC().Format("2006-01-02 15:04 UTC") + "." + renew
+		return "Sign-in can end at any time until " + latest.UTC().Format("2006-01-02 15:04 UTC") + "." + renew
 	default:
-		return "sign-in may have ended", "Sign-in may have ended " + between + " Sign in again at /accounts."
+		return "Sign-in may have ended " + between + " Sign in again at /accounts."
 	}
 }
 

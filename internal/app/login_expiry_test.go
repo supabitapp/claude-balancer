@@ -115,24 +115,24 @@ func TestClaudePlanUpdateKeepsLoginExpiry(t *testing.T) {
 var (
 	dashboardAccountRow = regexp.MustCompile(`(?s)<tr[^>]*\bid="(?:account|workspace)-[^"]*"[^>]*>.*?</tr>`)
 	dashboardTooltip    = regexp.MustCompile(`data-tooltip="([^"]*)"`)
+	statusTooltip       = regexp.MustCompile(`<td class="status"><span[^>]*\bdata-tooltip="([^"]*)"`)
 	htmlTag             = regexp.MustCompile(`<[^>]*>`)
 )
 
-func TestDashboardWarnsBeforeLoginExpires(t *testing.T) {
+func TestDashboardShowsLoginExpiryOnlyInStatusTooltip(t *testing.T) {
 	now := time.Date(2026, 11, 13, 12, 0, 0, 0, time.UTC)
 	for name, test := range map[string]struct {
 		expires  time.Duration
-		wantNote string
 		wantInfo string
 	}{
 		"unknown limit shows nothing": {},
 		"distant limit stays in tooltip": {expires: 20 * 24 * time.Hour,
 			wantInfo: "Sign-in ends between 2026-11-30 and 2026-12-03 UTC."},
-		"approaching earliest end warns the row": {expires: 8 * 24 * time.Hour, wantNote: "sign-in may end in 5d0h",
+		"approaching earliest end asks to sign in again": {expires: 8 * 24 * time.Hour,
 			wantInfo: "Sign-in ends between 2026-11-18 and 2026-11-21 UTC. Sign in again at /accounts to keep this account available."},
-		"inside the early window warns the row": {expires: 50 * time.Hour, wantNote: "sign-in can end any time",
+		"inside the early window asks to sign in again": {expires: 50 * time.Hour,
 			wantInfo: "Sign-in can end at any time until 2026-11-15 14:00 UTC. Sign in again at /accounts to keep this account available."},
-		"passed limit says it may be over": {expires: -time.Hour, wantNote: "sign-in may have ended",
+		"passed limit says it may be over": {expires: -time.Hour,
 			wantInfo: "Sign-in may have ended between 2026-11-10 and 2026-11-13 UTC. Sign in again at /accounts."},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -157,16 +157,20 @@ func TestDashboardWarnsBeforeLoginExpires(t *testing.T) {
 			}
 			for _, row := range rows {
 				visible := html.UnescapeString(htmlTag.ReplaceAllString(row, " "))
-				if test.wantNote == "" && strings.Contains(visible, "sign-in") || !strings.Contains(visible, test.wantNote) {
-					t.Fatalf("row text = %q, want sign-in warning %q", strings.Join(strings.Fields(visible), " "), test.wantNote)
+				if strings.Contains(strings.ToLower(visible), "sign-in") {
+					t.Fatalf("row text = %q, want sign-in details only in the status tooltip", strings.Join(strings.Fields(visible), " "))
 				}
-				var tooltips []string
+				var status string
+				if match := statusTooltip.FindStringSubmatch(row); match != nil {
+					status = html.UnescapeString(match[1])
+				}
+				if !known && strings.Contains(status, "Sign-in") || !strings.Contains(status, test.wantInfo) {
+					t.Fatalf("status tooltip = %q, want sign-in info %q", status, test.wantInfo)
+				}
 				for _, match := range dashboardTooltip.FindAllStringSubmatch(row, -1) {
-					tooltips = append(tooltips, html.UnescapeString(match[1]))
-				}
-				hover := strings.Join(tooltips, "\n")
-				if !known && strings.Contains(hover, "Sign-in") || !strings.Contains(hover, test.wantInfo) {
-					t.Fatalf("row tooltips = %q, want sign-in info %q", hover, test.wantInfo)
+					if tooltip := html.UnescapeString(match[1]); tooltip != status && strings.Contains(tooltip, "Sign-in") {
+						t.Fatalf("tooltip %q outside the status cell mentions sign-in", tooltip)
+					}
 				}
 			}
 
