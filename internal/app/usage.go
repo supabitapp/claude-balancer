@@ -400,6 +400,10 @@ func (s *server) pollResetCredits(ctx context.Context, account *Account) error {
 		}
 	}
 	account.adoptResetCredits(fetchedAt, count, program.Grants)
+	select {
+	case s.resetUpdates <- struct{}{}:
+	default:
+	}
 	s.log.Debug("reset credits polled", "account", account.id(), "grants", len(program.Grants), "banked_resets", count)
 	return nil
 }
@@ -407,7 +411,7 @@ func (s *server) pollResetCredits(ctx context.Context, account *Account) error {
 func (s *server) doAccountRequest(ctx context.Context, account *Account, method, endpoint string, body []byte) (*http.Response, error) {
 	canReauth := true
 	if account.refreshDue(time.Now()) {
-		if err := s.reauthorize(account); err != nil {
+		if err := s.reauthorize(ctx, account); err != nil {
 			return nil, err
 		}
 		canReauth = false
@@ -440,7 +444,7 @@ func (s *server) doAccountRequest(ctx context.Context, account *Account, method,
 			return resp, nil
 		}
 		resp.Body.Close()
-		if err := s.reauthorize(account); err != nil {
+		if err := s.reauthorize(ctx, account); err != nil {
 			return nil, err
 		}
 	}
@@ -510,8 +514,8 @@ func (s *server) consumeResetCredit(ctx context.Context, account *Account, credi
 	}
 }
 
-func (s *server) reauthorize(account *Account) error {
-	if !s.refreshed(account, account.id()) {
+func (s *server) reauthorize(ctx context.Context, account *Account) error {
+	if !s.refreshedContext(ctx, account, account.id()) {
 		return fmt.Errorf("account %s needs reauth", account.id())
 	}
 	return nil
@@ -662,6 +666,7 @@ func (s *server) watchUsage(ctx context.Context, every time.Duration) {
 		return
 	}
 
+	go s.watchExpiringResets(ctx)
 	ticker := time.NewTicker(min(every, urgentUsageRefreshInterval))
 	defer ticker.Stop()
 	for {

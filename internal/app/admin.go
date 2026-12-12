@@ -3,10 +3,8 @@ package app
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"fmt"
 	"net/http"
-	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -438,19 +436,15 @@ func (s *server) adminBankedReset(w http.ResponseWriter, r *http.Request, sessio
 		s.renderAdmin(w, r, session, "Choose an available banked reset.", "", http.StatusUnprocessableEntity)
 		return
 	}
-	account.resetMu.Lock()
-	defer account.resetMu.Unlock()
-	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
-	defer cancel()
-	result, err := s.redeemBankedReset(ctx, account, creditID)
+	outcome, err := s.redeemManualReset(r.Context(), account, creditID)
 	if err != nil {
 		s.log.Warn("admin banked reset failed", "account", account.id(), "error", err)
 		s.renderAdmin(w, r, session, "Could not confirm the banked reset. Check the account's limits before trying again.", "", http.StatusBadGateway)
 		return
 	}
 	notice, status := "Banked reset applied.", http.StatusOK
-	switch result {
-	case "already_used", "ineligible":
+	switch outcome.result {
+	case "", "already_used", "ineligible":
 		notice, status = "That banked reset is no longer available.", http.StatusConflict
 	case "not_limited":
 		notice, status = "The account has not reached a limit this reset clears.", http.StatusConflict
@@ -458,36 +452,8 @@ func (s *server) adminBankedReset(w http.ResponseWriter, r *http.Request, sessio
 		notice, status = "Banked resets are cooling down for this account. Try again later.", http.StatusConflict
 	}
 	s.stats.note("admin account reset", account.id(), notice)
-	usageErr := s.pollUsage(ctx, account)
-	creditsErr := s.pollResetCredits(ctx, account)
-	if usageErr != nil || creditsErr != nil {
+	if outcome.refreshErr != nil {
 		notice += " Could not refresh account data; it will update on the next successful poll."
 	}
 	s.renderAdmin(w, r, session, notice, "", status)
-}
-
-func (s *server) redeemBankedReset(ctx context.Context, account *Account, creditID string) (string, error) {
-	if err := s.pollResetCredits(ctx, account); err != nil {
-		return "", err
-	}
-	_, credits, _ := account.bankedResets()
-	held := slices.ContainsFunc(credits, func(credit resetCredit) bool {
-		return credit.ID == creditID && credit.usable(time.Now())
-	})
-	if !held {
-		return "already_used", nil
-	}
-	now := time.Now()
-	if account.resetClaim.creditID != creditID || now.Sub(account.resetClaim.startedAt) >= resetCreditClaimRetryWindow {
-		account.resetClaim = resetCreditClaim{creditID: creditID, requestID: rand.Text(), startedAt: now}
-	}
-	result, err := s.consumeResetCredit(ctx, account, creditID, account.resetClaim.requestID)
-	if err != nil {
-		return "", err
-	}
-	account.resetClaim = resetCreditClaim{}
-	if result.Result == "reset" {
-		account.clearLimitCooldowns()
-	}
-	return result.Result, nil
 }

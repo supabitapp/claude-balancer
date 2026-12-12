@@ -46,8 +46,10 @@ type server struct {
 	countries        countryResolver
 	dashboardStreams atomic.Int64
 	dashboardUpdates dashboardBroadcaster
+	resets           refreshOperations
 	refreshes        refreshOperations
 	clientUserAgent  atomic.Pointer[string]
+	resetUpdates     chan struct{}
 }
 
 func (s *server) routes() http.Handler {

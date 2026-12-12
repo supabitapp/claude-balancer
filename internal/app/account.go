@@ -53,6 +53,7 @@ type Account struct {
 	fable                 window
 	spent                 bool
 	resetCredits          resetCreditState
+	automaticResetAfter   time.Time
 	spendControl          *spendControlPayload
 	credits               *creditsPayload
 	creditsRejected       bool
