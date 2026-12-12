@@ -84,7 +84,14 @@ func (s *server) watchExpiringResets(ctx context.Context) {
 }
 
 func (s *server) autoRedeemReset(ctx context.Context, account *Account) {
-	outcome, err := s.redeemExpiringReset(ctx, account)
+	account.resetMu.Lock()
+	defer account.resetMu.Unlock()
+	completion, registered := s.refreshes.start()
+	if !registered {
+		return
+	}
+	defer s.refreshes.finish(nil)
+	outcome, err := s.redeemExpiringReset(ctx, completion, account)
 	if err != nil {
 		s.log.Warn("automatic reset failed", "account", account.id(), "error", err)
 		s.stats.note("automatic reset failed", account.id(), err.Error())
@@ -115,9 +122,7 @@ func (s *server) freshResetGrants(ctx context.Context, account *Account) ([]rese
 	return credits, nil
 }
 
-func (s *server) redeemExpiringReset(ctx context.Context, account *Account) (resetOutcome, error) {
-	account.resetMu.Lock()
-	defer account.resetMu.Unlock()
+func (s *server) redeemExpiringReset(ctx, completion context.Context, account *Account) (resetOutcome, error) {
 	credits, err := s.freshResetGrants(ctx, account)
 	if err != nil {
 		account.notePollResult(time.Now(), err)
@@ -136,7 +141,7 @@ func (s *server) redeemExpiringReset(ctx context.Context, account *Account) (res
 	if !reserved {
 		return resetOutcome{}, nil
 	}
-	return s.submitReset(ctx, account, credit.ID)
+	return s.submitReset(completion, account, credit.ID)
 }
 
 func (s *server) redeemManualReset(ctx context.Context, account *Account, creditID string) (resetOutcome, error) {

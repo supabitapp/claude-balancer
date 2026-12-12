@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -504,6 +505,42 @@ func TestAutomaticResetReportsUpstreamAlreadyUsedOnce(t *testing.T) {
 		}
 		if len(events) != 1 || events[0].Detail != "already_used" || len(upstream.claims) != 1 {
 			t.Fatalf("events = %v, claims = %v", events, upstream.claims)
+		}
+	})
+}
+
+func TestShutdownWaitsForReservedReset(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		upstream := &resetCreditUpstream{
+			t:      t,
+			grants: testGrantsExpiringAt(time.Now().Add(4 * time.Minute)),
+			result: `{"result":"reset"}`,
+		}
+		srv := newTestServer(t, []*Account{newResetAccount()})
+		started := make(chan struct{})
+		srv.client = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			if r.Method == http.MethodPost {
+				close(started)
+				select {
+				case <-r.Context().Done():
+					return nil, r.Context().Err()
+				case <-time.After(time.Second):
+				}
+			}
+			w := httptest.NewRecorder()
+			upstream.ServeHTTP(w, r)
+			return w.Result(), nil
+		})}
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		srv.pollAllUsage(ctx)
+		go srv.watchUsage(ctx, 10*time.Minute)
+		waitHTTPSignal(t, started)
+		if err := srv.stopRefreshes(cancel); err != nil {
+			t.Fatal(err)
+		}
+		if len(upstream.claims) != 1 {
+			t.Fatalf("completed claims at shutdown = %v", upstream.claims)
 		}
 	})
 }
