@@ -1,7 +1,6 @@
 package app
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -280,11 +279,14 @@ func TestDashboardResetCreditsBeforeAndWithoutGrantIDs(t *testing.T) {
 	}
 }
 
+func testGrantsExpiringAt(expiry time.Time) string {
+	return strings.Replace(testResetGrants, "2099-01-01T00:00:00+00:00", expiry.Format(time.RFC3339), 1)
+}
+
 func watchTestResets(t *testing.T, upstream *resetCreditUpstream) (*server, *Account) {
 	t.Helper()
 	upstream.t = t
-	account := newResetAccount()
-	srv := newTestServer(t, []*Account{account})
+	srv := newTestServer(t, []*Account{newResetAccount()})
 	srv.resetUpdates = make(chan struct{}, 1)
 	var mu sync.Mutex
 	srv.client = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
@@ -294,9 +296,7 @@ func watchTestResets(t *testing.T, upstream *resetCreditUpstream) (*server, *Acc
 		upstream.ServeHTTP(w, r)
 		return w.Result(), nil
 	})}
-	ctx, cancel := context.WithCancel(t.Context())
-	t.Cleanup(cancel)
-	go srv.watchUsage(ctx, 10*time.Minute)
+	go srv.watchUsage(t.Context(), 10*time.Minute)
 	synctest.Wait()
 	return srv, srv.pool.all()[0]
 }
@@ -305,7 +305,7 @@ func TestAutomaticResetAtFiveMinutesBeforeExpiry(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		expiry := time.Now().Add(8*time.Minute + 17*time.Second)
 		upstream := &resetCreditUpstream{
-			grants: strings.Replace(testResetGrants, "2099-01-01T00:00:00+00:00", expiry.Format(time.RFC3339), 1),
+			grants: testGrantsExpiringAt(expiry),
 			result: `{"result":"reset"}`,
 		}
 		srv, account := watchTestResets(t, upstream)
@@ -385,7 +385,7 @@ func TestAutomaticResetRetriesUnconfirmedClaimUntilExpiry(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		expiry := time.Now().Add(90 * time.Second)
 		upstream := &resetCreditUpstream{
-			grants: strings.Replace(testResetGrants, "2099-01-01T00:00:00+00:00", expiry.Format(time.RFC3339), 1),
+			grants: testGrantsExpiringAt(expiry),
 			result: `{"result":"unavailable"}`,
 		}
 		srv, _ := watchTestResets(t, upstream)
@@ -404,7 +404,7 @@ func TestAutomaticResetSkipsInactiveAccounts(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				expiry := time.Now().Add(6 * time.Minute)
 				upstream := &resetCreditUpstream{
-					grants: strings.Replace(testResetGrants, "2099-01-01T00:00:00+00:00", expiry.Format(time.RFC3339), 1),
+					grants: testGrantsExpiringAt(expiry),
 					result: `{"result":"reset"}`,
 				}
 				srv, account := watchTestResets(t, upstream)

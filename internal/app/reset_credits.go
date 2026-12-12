@@ -75,7 +75,7 @@ func (s *server) watchExpiringResets(ctx context.Context) {
 }
 
 func (s *server) autoRedeemReset(ctx context.Context, account *Account, reset scheduledReset) {
-	for ctx.Err() == nil && time.Now().Before(reset.expiry) {
+	for ctx.Err() == nil {
 		outcome, err := s.redeemBankedReset(ctx, account, reset.creditID, reset.expiry)
 		if err == nil {
 			s.log.Info("automatic reset", "account", reset.accountID, "result", outcome.result)
