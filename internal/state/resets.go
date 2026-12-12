@@ -25,15 +25,21 @@ func (s *Store) migrateAccountResets() error {
 	return tx.Commit()
 }
 
-func (s *Store) ClaimReset(ctx context.Context, accountID string, now, until time.Time, automatic bool) (bool, error) {
+func (s *Store) ClaimReset(ctx context.Context, accountID string, now, until time.Time, automatic bool) (time.Time, bool, error) {
 	result, err := s.db.ExecContext(ctx, `INSERT INTO account_resets (account_id, automatic_after_ns)
 		SELECT account_id, ? FROM accounts WHERE account_id = ? AND (? OR (paused = 0 AND reauth = ''))
 		ON CONFLICT (account_id) DO UPDATE SET automatic_after_ns = excluded.automatic_after_ns
 		WHERE ? OR account_resets.automatic_after_ns <= ?`,
 		encodeTime(until), accountID, !automatic, !automatic, encodeTime(now))
 	if err != nil {
-		return false, err
+		return time.Time{}, false, err
 	}
 	rows, err := result.RowsAffected()
-	return rows == 1, err
+	if err != nil || rows == 1 {
+		return until, rows == 1, err
+	}
+	var heldUntil int64
+	err = s.db.QueryRowContext(ctx, `SELECT coalesce(max(automatic_after_ns), 0)
+		FROM account_resets WHERE account_id = ?`, accountID).Scan(&heldUntil)
+	return decodeTime(heldUntil), false, err
 }

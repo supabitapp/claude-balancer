@@ -436,8 +436,8 @@ func TestAutomaticResetOncePerAccountAcrossGrantsAndRestart(t *testing.T) {
 			"NEXT", now.Add(11*time.Minute).Format(time.RFC3339),
 		).Replace(`{"cedar_ember":{"eligible":true,"grants":[
 			{"id":"later","resets_left":2,"ends_at":"SECOND"},
-			{"id":"first","resets_left":3,"ends_at":"FIRST"},
-			{"id":"same","resets_left":1,"ends_at":"FIRST"},
+			{"id":"same","resets_left":1,"ends_at":"FIRST","usable_now":false},
+			{"id":"first","resets_left":3,"ends_at":"FIRST","usable_now":true},
 			{"id":"next","resets_left":1,"ends_at":"NEXT"}
 		]}}`)
 		upstream := &resetCreditUpstream{grants: grants, result: `{"result":"reset"}`}

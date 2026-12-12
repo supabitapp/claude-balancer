@@ -16,7 +16,8 @@ func nextAutomaticReset(credits []resetCredit, now time.Time) resetCredit {
 		if credit.ID == "" || credit.ExpiresAt == nil || !credit.usable(now) {
 			continue
 		}
-		if next.ExpiresAt == nil || credit.ExpiresAt.Before(*next.ExpiresAt) {
+		if next.ExpiresAt == nil || credit.ExpiresAt.Before(*next.ExpiresAt) ||
+			(credit.ExpiresAt.Equal(*next.ExpiresAt) && credit.UsableNow && !next.UsableNow) {
 			next = credit
 		}
 	}
@@ -98,14 +99,18 @@ type resetOutcome struct {
 func (s *server) redeemBankedReset(ctx context.Context, account *Account, creditID string) (resetOutcome, error) {
 	account.resetMu.Lock()
 	defer account.resetMu.Unlock()
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	if err := s.pollResetCredits(ctx, account); err != nil {
+	automatic := creditID == ""
+	checkCtx, cancelCheck := context.WithTimeout(ctx, 30*time.Second)
+	err := s.pollResetCredits(checkCtx, account)
+	cancelCheck()
+	if err != nil {
+		if automatic {
+			account.notePollResult(time.Now(), err)
+		}
 		return resetOutcome{}, err
 	}
 	_, credits, _ := account.bankedResets()
 	now := time.Now()
-	automatic := creditID == ""
 	if automatic {
 		credit := nextAutomaticReset(credits, now)
 		if credit.ExpiresAt == nil || credit.ExpiresAt.After(now.Add(automaticResetLead)) ||
@@ -119,17 +124,20 @@ func (s *server) redeemBankedReset(ctx context.Context, account *Account, credit
 		return resetOutcome{result: "already_used"}, nil
 	}
 
-	until := now.Add(automaticResetLead)
-	claimed, err := s.pool.store.raw.ClaimReset(ctx, account.id(), now, until, automatic)
+	until, claimed, err := s.pool.store.raw.ClaimReset(ctx, account.id(), now, now.Add(automaticResetLead), automatic)
 	if err != nil {
 		return resetOutcome{}, err
 	}
+	account.mu.Lock()
+	if until.After(account.automaticResetAfter) {
+		account.automaticResetAfter = until
+	}
+	account.mu.Unlock()
 	if !claimed {
 		return resetOutcome{result: "already_used"}, nil
 	}
-	account.mu.Lock()
-	account.automaticResetAfter = until
-	account.mu.Unlock()
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
 	if account.resetClaim.creditID != creditID || now.Sub(account.resetClaim.startedAt) >= resetCreditClaimRetryWindow {
 		account.resetClaim = resetCreditClaim{creditID: creditID, requestID: rand.Text(), startedAt: now}
 	}
