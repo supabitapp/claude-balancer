@@ -222,22 +222,15 @@ func drainServer(httpServer *http.Server, srv *server, cancel context.CancelFunc
 }
 
 func (s *server) stopRefreshes(cancel context.CancelFunc) error {
+	resetErr := s.resets.wait(context.Background())
+	s.refreshes.stop()
+	cancel()
 	completion, stop := context.WithTimeout(context.Background(), refreshCompletionTimeout)
 	defer stop()
-	return s.stopRefreshesContext(completion, cancel)
-}
-
-func (s *server) stopRefreshesContext(completion context.Context, cancel context.CancelFunc) error {
-	var shutdownErr error
-	if err := s.resets.wait(completion); err != nil {
-		shutdownErr = fmt.Errorf("automatic reset shutdown failed: %w", err)
-	}
-	s.refreshes.stop() // close registration before canceling request/network work
-	cancel()
 	if err := s.refreshes.wait(completion); err != nil {
-		return errors.Join(shutdownErr, fmt.Errorf("refresh completion shutdown failed: %w", err))
+		return errors.Join(resetErr, fmt.Errorf("refresh completion shutdown failed: %w", err))
 	}
-	return shutdownErr
+	return resetErr
 }
 
 func defaultLogPath() string {

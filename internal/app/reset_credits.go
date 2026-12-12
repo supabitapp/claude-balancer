@@ -9,8 +9,9 @@ import (
 )
 
 const (
-	automaticResetLead = 5 * time.Minute
-	resetCheckInterval = time.Minute
+	automaticResetLead  = 5 * time.Minute
+	resetCheckInterval  = time.Minute
+	resetRequestTimeout = 30 * time.Second
 )
 
 func nextAutomaticReset(credits []resetCredit, now time.Time) resetCredit {
@@ -113,8 +114,6 @@ type resetOutcome struct {
 }
 
 func (s *server) freshResetGrants(ctx context.Context, account *Account) ([]resetCredit, error) {
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
 	if err := s.pollResetCredits(ctx, account); err != nil {
 		return nil, err
 	}
@@ -123,7 +122,9 @@ func (s *server) freshResetGrants(ctx context.Context, account *Account) ([]rese
 }
 
 func (s *server) redeemExpiringReset(ctx context.Context, account *Account) (resetOutcome, error) {
-	credits, err := s.freshResetGrants(ctx, account)
+	check, cancel := context.WithTimeout(ctx, resetRequestTimeout)
+	defer cancel()
+	credits, err := s.freshResetGrants(check, account)
 	if err != nil {
 		account.notePollResult(time.Now(), err)
 		return resetOutcome{}, err
@@ -133,7 +134,7 @@ func (s *server) redeemExpiringReset(ctx context.Context, account *Account) (res
 	if credit.ExpiresAt == nil || credit.ExpiresAt.After(now.Add(automaticResetLead)) || s.pool.find(account.id()) != account {
 		return resetOutcome{}, nil
 	}
-	until, reserved, err := s.pool.store.raw.ReserveAutomaticReset(ctx, account.id(), now, now.Add(automaticResetLead))
+	until, reserved, err := s.pool.store.raw.ReserveAutomaticReset(check, account.id(), now, now.Add(automaticResetLead))
 	if err != nil {
 		return resetOutcome{}, err
 	}
@@ -147,7 +148,9 @@ func (s *server) redeemExpiringReset(ctx context.Context, account *Account) (res
 func (s *server) redeemManualReset(ctx context.Context, account *Account, creditID string) (resetOutcome, error) {
 	account.resetMu.Lock()
 	defer account.resetMu.Unlock()
-	credits, err := s.freshResetGrants(ctx, account)
+	check, cancel := context.WithTimeout(ctx, resetRequestTimeout)
+	defer cancel()
+	credits, err := s.freshResetGrants(check, account)
 	if err != nil {
 		return resetOutcome{}, err
 	}
@@ -158,7 +161,7 @@ func (s *server) redeemManualReset(ctx context.Context, account *Account, credit
 		return resetOutcome{}, nil
 	}
 	until := now.Add(automaticResetLead)
-	if err := s.pool.store.raw.HoldAutomaticResets(ctx, account.id(), until); err != nil {
+	if err := s.pool.store.raw.HoldAutomaticResets(check, account.id(), until); err != nil {
 		return resetOutcome{}, err
 	}
 	account.delayAutomaticResetUntil(until)
@@ -167,7 +170,7 @@ func (s *server) redeemManualReset(ctx context.Context, account *Account, credit
 
 func (s *server) submitReset(ctx context.Context, account *Account, creditID string) (resetOutcome, error) {
 	now := time.Now()
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, resetRequestTimeout)
 	defer cancel()
 	if account.resetClaim.creditID != creditID || now.Sub(account.resetClaim.startedAt) >= resetCreditClaimRetryWindow {
 		account.resetClaim = resetCreditClaim{creditID: creditID, requestID: rand.Text(), startedAt: now}

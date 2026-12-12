@@ -559,19 +559,19 @@ func TestShutdownAllowsTokenRefreshForReservedReset(t *testing.T) {
 		ctx, cancel := context.WithCancel(srv.ctx)
 		defer cancel()
 		srv.ctx = ctx
-		refreshStarted := make(chan struct{})
+		balanceCheckStarted := make(chan struct{})
 		srv.client = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 			w := httptest.NewRecorder()
 			switch {
 			case r.URL.String() == claudeOAuthTokenURL:
-				close(refreshStarted)
-				time.Sleep(time.Second)
+				time.Sleep(4 * time.Second)
 				io.WriteString(w, `{"access_token":"access-token","expires_in":3600}`)
 			case r.URL.String() == claudeOAuthProfileURL:
 				io.WriteString(w, `{}`)
 			default:
 				if r.URL.Query().Has(resetCreditProgram) && len(upstream.polling) == 1 {
-					time.Sleep(2 * time.Second)
+					close(balanceCheckStarted)
+					time.Sleep(28 * time.Second)
 				}
 				upstream.ServeHTTP(w, r)
 			}
@@ -579,12 +579,38 @@ func TestShutdownAllowsTokenRefreshForReservedReset(t *testing.T) {
 		})}
 		srv.pollAllUsage(ctx)
 		go srv.watchUsage(ctx, 10*time.Minute)
-		waitHTTPSignal(t, refreshStarted)
+		waitHTTPSignal(t, balanceCheckStarted)
 		if err := srv.stopRefreshes(cancel); err != nil {
 			t.Fatal(err)
 		}
 		if len(upstream.claims) != 1 {
 			t.Fatalf("completed claims after token refresh = %v", upstream.claims)
+		}
+	})
+}
+
+func TestShutdownGivesCredentialPublicationItsOwnGracePeriod(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		srv := &server{}
+		srv.resets.start()
+		go func() {
+			time.Sleep(28 * time.Second)
+			completion, ok := srv.refreshes.start()
+			srv.resets.finish(nil)
+			if !ok {
+				t.Error("credential refresh stopped before reset finished")
+				return
+			}
+			time.Sleep(4 * time.Second)
+			srv.refreshes.finish(completion.Err())
+		}()
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		if err := srv.stopRefreshes(cancel); err != nil {
+			t.Fatal(err)
+		}
+		if ctx.Err() == nil {
+			t.Fatal("server context still active after shutdown")
 		}
 	})
 }
