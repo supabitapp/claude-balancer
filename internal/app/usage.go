@@ -500,7 +500,7 @@ func (s *server) consumeResetCredit(ctx context.Context, account *Account, credi
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode/100 != 2 {
-		return consumeResetCreditResponse{}, accountResponseError("reset credit consume", resp)
+		return consumeResetCreditResponse{}, fmt.Errorf("reset credit consume returned %s", resp.Status)
 	}
 	var result consumeResetCreditResponse
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {

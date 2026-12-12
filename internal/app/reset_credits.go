@@ -3,27 +3,50 @@ package app
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"errors"
-	"fmt"
-	"maps"
 	"slices"
-	"sync"
 	"time"
 )
 
 const automaticResetLead = 5 * time.Minute
 
-type scheduledReset struct {
-	accountID string
-	creditID  string
-	expiry    time.Time
+func nextAutomaticReset(credits []resetCredit, now time.Time) resetCredit {
+	var next resetCredit
+	for _, credit := range credits {
+		if credit.ID == "" || credit.ExpiresAt == nil || !credit.usable(now) {
+			continue
+		}
+		if next.ExpiresAt == nil || credit.ExpiresAt.Before(*next.ExpiresAt) {
+			next = credit
+		}
+	}
+	return next
+}
+
+func (a *Account) scheduleAutomaticReset(now time.Time) time.Time {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.Paused || a.Reauth != "" {
+		return time.Time{}
+	}
+	credit := nextAutomaticReset(a.resetCredits.details, now)
+	if credit.ExpiresAt == nil {
+		return time.Time{}
+	}
+	due := credit.ExpiresAt.Add(-automaticResetLead)
+	if a.pollRetryAt.After(due) {
+		due = a.pollRetryAt
+	}
+	if a.automaticResetAfter.After(due) {
+		due = a.automaticResetAfter
+	}
+	if !due.After(now) {
+		a.automaticResetAfter = now.Add(time.Minute)
+	}
+	return due
 }
 
 func (s *server) watchExpiringResets(ctx context.Context) {
-	var jobs sync.WaitGroup
-	defer jobs.Wait()
-	started := make(map[scheduledReset]bool)
 	timer := time.NewTimer(0)
 	defer timer.Stop()
 	for {
@@ -33,75 +56,37 @@ func (s *server) watchExpiringResets(ctx context.Context) {
 		case <-s.resetUpdates:
 		case <-timer.C:
 		}
-
 		now := time.Now()
-		maps.DeleteFunc(started, func(reset scheduledReset, _ bool) bool {
-			return !reset.expiry.After(now)
-		})
 		wake := now.Add(urgentUsageRefreshInterval)
 		for _, account := range s.pool.all() {
-			account.mu.Lock()
-			if account.Paused || account.Reauth != "" {
-				account.mu.Unlock()
+			due := account.scheduleAutomaticReset(now)
+			if due.IsZero() || !due.Before(wake) {
 				continue
 			}
-			retryAt := account.pollRetryAt
-			credits := slices.Clone(account.resetCredits.details)
-			account.mu.Unlock()
-			for _, credit := range credits {
-				if credit.ID == "" || credit.ExpiresAt == nil || !credit.usable(now) {
-					continue
-				}
-				due := credit.ExpiresAt.Add(-automaticResetLead)
-				if retryAt.After(due) {
-					due = retryAt
-				}
-				if !due.Before(wake) {
-					continue
-				}
-				if due.After(now) {
-					wake = due
-					continue
-				}
-				reset := scheduledReset{account.id(), credit.ID, credit.ExpiresAt.UTC()}
-				if !started[reset] {
-					started[reset] = true
-					jobs.Go(func() { s.autoRedeemReset(ctx, account, reset) })
-				}
+			if due.After(now) {
+				wake = due
+				continue
 			}
+			go s.autoRedeemReset(ctx, account)
 		}
 		timer.Reset(time.Until(wake))
 	}
 }
 
-func (s *server) autoRedeemReset(ctx context.Context, account *Account, reset scheduledReset) {
-	for ctx.Err() == nil {
-		outcome, err := s.redeemBankedReset(ctx, account, reset.creditID, reset.expiry)
-		if err == nil {
-			s.log.Info("automatic reset", "account", reset.accountID, "result", outcome.result)
-			s.stats.note("automatic reset", reset.accountID, outcome.result)
-			if outcome.refreshErr != nil {
-				s.log.Warn("refresh after automatic reset failed", "account", reset.accountID, "error", outcome.refreshErr)
-			}
-			return
-		}
-		if ctx.Err() != nil {
-			return
-		}
-		s.log.Warn("automatic reset failed", "account", reset.accountID, "error", err)
-		s.stats.note("automatic reset failed", reset.accountID, err.Error())
-		delay := time.Minute
-		if httpErr, ok := errors.AsType[*accountHTTPError](err); ok {
-			delay = max(delay, httpErr.retryAfter)
-		}
-		if time.Until(reset.expiry) <= delay {
-			return
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(delay):
-		}
+func (s *server) autoRedeemReset(ctx context.Context, account *Account) {
+	outcome, err := s.redeemBankedReset(ctx, account, "")
+	if err != nil {
+		s.log.Warn("automatic reset failed", "account", account.id(), "error", err)
+		s.stats.note("automatic reset failed", account.id(), err.Error())
+		return
+	}
+	if outcome.result == "" || outcome.result == "already_used" {
+		return
+	}
+	s.log.Info("automatic reset", "account", account.id(), "result", outcome.result)
+	s.stats.note("automatic reset", account.id(), outcome.result)
+	if outcome.refreshErr != nil {
+		s.log.Warn("refresh after automatic reset failed", "account", account.id(), "error", outcome.refreshErr)
 	}
 }
 
@@ -110,60 +95,55 @@ type resetOutcome struct {
 	refreshErr error
 }
 
-func (s *server) redeemBankedReset(ctx context.Context, account *Account, creditID string, automaticExpiry time.Time) (resetOutcome, error) {
+func (s *server) redeemBankedReset(ctx context.Context, account *Account, creditID string) (resetOutcome, error) {
 	account.resetMu.Lock()
 	defer account.resetMu.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	automatic := !automaticExpiry.IsZero()
-	if automatic && !time.Now().Before(automaticExpiry) {
-		return resetOutcome{result: "already_used"}, nil
-	}
 	if err := s.pollResetCredits(ctx, account); err != nil {
 		return resetOutcome{}, err
 	}
 	_, credits, _ := account.bankedResets()
 	now := time.Now()
-	if automatic && (account.paused() || account.needsReauth() || s.pool.find(account.id()) != account) {
-		return resetOutcome{result: "ineligible"}, nil
-	}
-	held := slices.ContainsFunc(credits, func(credit resetCredit) bool {
-		return credit.ID == creditID && credit.usable(now) &&
-			(!automatic || credit.ExpiresAt != nil && automaticExpiry.Equal(*credit.ExpiresAt))
-	})
-	outcome := resetOutcome{result: "already_used"}
-	if held {
-		result, err := s.claimResetCredit(ctx, account, creditID, automaticExpiry)
-		if err != nil {
-			return resetOutcome{}, err
+	automatic := creditID == ""
+	if automatic {
+		credit := nextAutomaticReset(credits, now)
+		if credit.ExpiresAt == nil || credit.ExpiresAt.After(now.Add(automaticResetLead)) ||
+			account.paused() || account.needsReauth() || s.pool.find(account.id()) != account {
+			return resetOutcome{}, nil
 		}
-		outcome.result = result
+		creditID = credit.ID
+	} else if !slices.ContainsFunc(credits, func(credit resetCredit) bool {
+		return credit.ID == creditID && credit.usable(now)
+	}) {
+		return resetOutcome{result: "already_used"}, nil
 	}
-	if !automatic || outcome.result == "reset" {
-		outcome.refreshErr = errors.Join(s.pollUsage(ctx, account), s.pollResetCredits(ctx, account))
-	}
-	return outcome, nil
-}
 
-func (s *server) claimResetCredit(ctx context.Context, account *Account, creditID string, automaticExpiry time.Time) (string, error) {
-	now := time.Now()
+	until := now.Add(automaticResetLead)
+	claimed, err := s.pool.store.raw.ClaimReset(ctx, account.id(), now, until, automatic)
+	if err != nil {
+		return resetOutcome{}, err
+	}
+	if !claimed {
+		return resetOutcome{result: "already_used"}, nil
+	}
+	account.mu.Lock()
+	account.automaticResetAfter = until
+	account.mu.Unlock()
 	if account.resetClaim.creditID != creditID || now.Sub(account.resetClaim.startedAt) >= resetCreditClaimRetryWindow {
-		var requestID string
-		if automaticExpiry.IsZero() {
-			requestID = rand.Text()
-		} else {
-			key := sha256.Sum256([]byte(account.id() + "\x00" + creditID + "\x00" + automaticExpiry.Format(time.RFC3339Nano)))
-			requestID = fmt.Sprintf("%x", key[:16])
-		}
-		account.resetClaim = resetCreditClaim{creditID: creditID, requestID: requestID, startedAt: now}
+		account.resetClaim = resetCreditClaim{creditID: creditID, requestID: rand.Text(), startedAt: now}
 	}
 	result, err := s.consumeResetCredit(ctx, account, creditID, account.resetClaim.requestID)
 	if err != nil {
-		return "", err
+		return resetOutcome{}, err
 	}
 	account.resetClaim = resetCreditClaim{}
 	if result.Result == "reset" {
 		account.clearLimitCooldowns()
 	}
-	return result.Result, nil
+	outcome := resetOutcome{result: result.Result}
+	if !automatic || result.Result == "reset" {
+		outcome.refreshErr = errors.Join(s.pollUsage(ctx, account), s.pollResetCredits(ctx, account))
+	}
+	return outcome, nil
 }

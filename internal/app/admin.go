@@ -436,7 +436,7 @@ func (s *server) adminBankedReset(w http.ResponseWriter, r *http.Request, sessio
 		s.renderAdmin(w, r, session, "Choose an available banked reset.", "", http.StatusUnprocessableEntity)
 		return
 	}
-	outcome, err := s.redeemBankedReset(r.Context(), account, creditID, time.Time{})
+	outcome, err := s.redeemBankedReset(r.Context(), account, creditID)
 	if err != nil {
 		s.log.Warn("admin banked reset failed", "account", account.id(), "error", err)
 		s.renderAdmin(w, r, session, "Could not confirm the banked reset. Check the account's limits before trying again.", "", http.StatusBadGateway)

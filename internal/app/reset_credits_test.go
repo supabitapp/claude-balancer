@@ -381,7 +381,7 @@ func TestAutomaticResetRechecksExpiry(t *testing.T) {
 	})
 }
 
-func TestAutomaticResetRetriesUnconfirmedClaimUntilExpiry(t *testing.T) {
+func TestAutomaticResetDoesNotRetryAnUnconfirmedClaim(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		expiry := time.Now().Add(90 * time.Second)
 		upstream := &resetCreditUpstream{
@@ -392,8 +392,8 @@ func TestAutomaticResetRetriesUnconfirmedClaimUntilExpiry(t *testing.T) {
 		srv.pollAllUsage(t.Context())
 		time.Sleep(4 * time.Minute)
 		synctest.Wait()
-		if len(upstream.claims) != 2 || upstream.claims[0]["request_id"] == "" || upstream.claims[0]["request_id"] != upstream.claims[1]["request_id"] {
-			t.Fatalf("expected one retry with the same request ID, got %v", upstream.claims)
+		if len(upstream.claims) != 1 {
+			t.Fatalf("unconfirmed automatic claim repeated: %v", upstream.claims)
 		}
 	})
 }
@@ -425,4 +425,63 @@ func TestAutomaticResetSkipsInactiveAccounts(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestAutomaticResetOncePerAccountAcrossGrantsAndRestart(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		now := time.Now()
+		grants := strings.NewReplacer(
+			"FIRST", now.Add(3*time.Minute).Format(time.RFC3339),
+			"SECOND", now.Add(4*time.Minute).Format(time.RFC3339),
+			"NEXT", now.Add(11*time.Minute).Format(time.RFC3339),
+		).Replace(`{"cedar_ember":{"eligible":true,"grants":[
+			{"id":"later","resets_left":2,"ends_at":"SECOND"},
+			{"id":"first","resets_left":3,"ends_at":"FIRST"},
+			{"id":"same","resets_left":1,"ends_at":"FIRST"},
+			{"id":"next","resets_left":1,"ends_at":"NEXT"}
+		]}}`)
+		upstream := &resetCreditUpstream{grants: grants, result: `{"result":"reset"}`}
+		srv, _ := watchTestResets(t, upstream)
+		srv.pollAllUsage(t.Context())
+		synctest.Wait()
+		if len(upstream.claims) != 1 || upstream.claims[0]["grant_id"] != "first" {
+			t.Fatalf("simultaneous grants triggered %v, want only first", upstream.claims)
+		}
+		store, err := openStateStore(srv.pool.store.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { store.Close() })
+		pool, err := loadPool(store)
+		if err != nil {
+			t.Fatal(err)
+		}
+		second := &server{pool: pool, client: srv.client, log: srv.log, stats: srv.stats, resetUpdates: make(chan struct{}, 1)}
+		second.pollAllUsage(t.Context())
+		go second.watchUsage(t.Context(), 10*time.Minute)
+		time.Sleep(6*time.Minute + time.Second)
+		synctest.Wait()
+		if len(upstream.claims) != 2 || upstream.claims[1]["grant_id"] != "next" {
+			t.Fatalf("claims after the next independent expiry = %v", upstream.claims)
+		}
+	})
+}
+
+func TestManualResetPreventsAutomaticResetOnAnotherGrant(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		upstream := &resetCreditUpstream{
+			grants: testGrantsExpiringAt(time.Now().Add(6 * time.Minute)),
+			result: `{"result":"reset"}`,
+		}
+		srv, account := watchTestResets(t, upstream)
+		srv.pollAllUsage(t.Context())
+		if response := useBankedReset(srv, account, "session_a"); response.Code != http.StatusOK {
+			t.Fatalf("manual reset returned %d", response.Code)
+		}
+		time.Sleep(4 * time.Minute)
+		synctest.Wait()
+		if len(upstream.claims) != 1 || upstream.claims[0]["grant_id"] != "session_a" {
+			t.Fatalf("manual reset followed by an automatic reset: %v", upstream.claims)
+		}
+	})
 }
