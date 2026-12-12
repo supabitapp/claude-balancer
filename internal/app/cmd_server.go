@@ -121,6 +121,7 @@ func serverCmd(args []string) (resultErr error) {
 		log:          log,
 		admission:    newAdmissionGate(maxActiveProxyRequests),
 		resources:    newResourceMonitor(),
+		resetUpdates: make(chan struct{}, 1),
 	}
 	if telemetry != nil {
 		srv.tracer = telemetry.Tracer(telemetryScope)

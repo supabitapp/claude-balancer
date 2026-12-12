@@ -48,6 +48,7 @@ type server struct {
 	dashboardUpdates dashboardBroadcaster
 	refreshes        refreshOperations
 	clientUserAgent  atomic.Pointer[string]
+	resetUpdates     chan struct{}
 }
 
 func (s *server) routes() http.Handler {

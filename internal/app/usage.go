@@ -400,6 +400,10 @@ func (s *server) pollResetCredits(ctx context.Context, account *Account) error {
 		}
 	}
 	account.adoptResetCredits(fetchedAt, count, program.Grants)
+	select {
+	case s.resetUpdates <- struct{}{}:
+	default:
+	}
 	s.log.Debug("reset credits polled", "account", account.id(), "grants", len(program.Grants), "banked_resets", count)
 	return nil
 }
@@ -496,7 +500,7 @@ func (s *server) consumeResetCredit(ctx context.Context, account *Account, credi
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode/100 != 2 {
-		return consumeResetCreditResponse{}, fmt.Errorf("reset credit consume returned %s", resp.Status)
+		return consumeResetCreditResponse{}, accountResponseError("reset credit consume", resp)
 	}
 	var result consumeResetCreditResponse
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
@@ -662,6 +666,7 @@ func (s *server) watchUsage(ctx context.Context, every time.Duration) {
 		return
 	}
 
+	go s.watchExpiringResets(ctx)
 	ticker := time.NewTicker(min(every, urgentUsageRefreshInterval))
 	defer ticker.Stop()
 	for {

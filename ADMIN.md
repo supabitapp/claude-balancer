@@ -13,6 +13,15 @@ naming it. Hovering a kind lists its grants and when they expire. Claude
 refuses a reset the account cannot use yet, and the dashboard reports that
 refusal without spending the reset.
 
+With usage polling enabled, the server automatically tries to redeem one reset
+per grant five minutes before it expires. If the server discovers a grant with
+less than five minutes left, it tries immediately. It skips paused accounts,
+accounts that need to sign in again, and grants without an expiry or ID.
+The server rechecks the grant before redeeming it and records the result in
+the event log. An unconfirmed request retries with the same request ID until
+expiry. If the account has yet to reach a limit, the server leaves the reset
+for manual use. Setting `-poll 0` disables automatic redemption.
+
 ## Set or reset the password
 
 Run this on the server:

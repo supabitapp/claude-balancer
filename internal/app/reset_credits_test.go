@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -8,16 +9,19 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
 type resetCreditUpstream struct {
-	t       *testing.T
-	grants  string
-	result  string
-	claims  []map[string]string
-	polling []string
+	t          *testing.T
+	grants     string
+	result     string
+	claims     []map[string]string
+	claimTimes []time.Time
+	polling    []string
 }
 
 func (u *resetCreditUpstream) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -36,6 +40,7 @@ func (u *resetCreditUpstream) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 			u.t.Error(err)
 		}
 		u.claims = append(u.claims, claim)
+		u.claimTimes = append(u.claimTimes, time.Now())
 		if strings.Contains(u.result, `"reset"`) {
 			u.grants = strings.Replace(u.grants, `"id":"weekly_b","label":"Weekly reset","resets_left":1`, `"id":"weekly_b","label":"Weekly reset","resets_left":0`, 1)
 		}
@@ -44,6 +49,14 @@ func (u *resetCreditUpstream) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 		u.t.Errorf("unexpected request %s %s", r.Method, r.URL)
 		http.NotFound(w, r)
 	}
+}
+
+func newResetAccount() *Account {
+	return accountFromState(accountState{
+		IDToken:     claudeIdentityToken(claudeCredentials{AccountID: "account", OrganizationID: "org-1", Email: "a@example.com"}),
+		AccessToken: "access-token",
+		LastRefresh: time.Now(),
+	})
 }
 
 func newResetCreditServer(t *testing.T, upstream *resetCreditUpstream) (*server, *Account) {
@@ -58,11 +71,7 @@ func newResetCreditServer(t *testing.T, upstream *resetCreditUpstream) (*server,
 	t.Cleanup(func() {
 		accountAPIBaseURL, organizationAPIBaseURL, claudeOAuthProfileURL = previousAccount, previousOrganization, previousProfile
 	})
-	account := accountFromState(accountState{
-		IDToken:     claudeIdentityToken(claudeCredentials{AccountID: "account", OrganizationID: "org-1", Email: "a@example.com"}),
-		AccessToken: "access-token",
-		LastRefresh: time.Now(),
-	})
+	account := newResetAccount()
 	return newTestServer(t, []*Account{account}), account
 }
 
@@ -220,11 +229,7 @@ func TestRateLimitedUsageBacksOffAndStillLearnsPlan(t *testing.T) {
 	accountAPIBaseURL = api.URL + "/api/oauth"
 	claudeOAuthProfileURL = api.URL + "/api/oauth/profile"
 	t.Cleanup(func() { accountAPIBaseURL, claudeOAuthProfileURL = previousAccount, previousProfile })
-	account := accountFromState(accountState{
-		IDToken:     claudeIdentityToken(claudeCredentials{AccountID: "account", OrganizationID: "org-1", Email: "a@example.com"}),
-		AccessToken: "access-token",
-		LastRefresh: time.Now(),
-	})
+	account := newResetAccount()
 	srv := newTestServer(t, []*Account{account})
 
 	start := time.Now()
@@ -272,5 +277,152 @@ func TestDashboardResetCreditsBeforeAndWithoutGrantIDs(t *testing.T) {
 	if body := admin.Body.String(); !strings.Contains(body, `hx-confirm="Use “Weekly reset”`) || !strings.Contains(body, `name="credit" value="weekly_c"`) ||
 		!strings.Contains(body, `>reset all <span class="reset-count">×2</span></button>`) || strings.Contains(body, "Unlisted") || strings.Contains(body, `name="credit" value=""`) {
 		t.Fatalf("admin reset buttons must only offer grants with an id: %s", body)
+	}
+}
+
+func watchTestResets(t *testing.T, upstream *resetCreditUpstream) (*server, *Account) {
+	t.Helper()
+	upstream.t = t
+	account := newResetAccount()
+	srv := newTestServer(t, []*Account{account})
+	srv.resetUpdates = make(chan struct{}, 1)
+	var mu sync.Mutex
+	srv.client = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		w := httptest.NewRecorder()
+		upstream.ServeHTTP(w, r)
+		return w.Result(), nil
+	})}
+	ctx, cancel := context.WithCancel(t.Context())
+	t.Cleanup(cancel)
+	go srv.watchUsage(ctx, 10*time.Minute)
+	synctest.Wait()
+	return srv, srv.pool.all()[0]
+}
+
+func TestAutomaticResetAtFiveMinutesBeforeExpiry(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		expiry := time.Now().Add(8*time.Minute + 17*time.Second)
+		upstream := &resetCreditUpstream{
+			grants: strings.Replace(testResetGrants, "2099-01-01T00:00:00+00:00", expiry.Format(time.RFC3339), 1),
+			result: `{"result":"reset"}`,
+		}
+		srv, account := watchTestResets(t, upstream)
+		srv.pollAllUsage(t.Context())
+		account.extendCooldown(time.Now().Add(time.Hour))
+		time.Sleep(3*time.Minute + 17*time.Second)
+		synctest.Wait()
+		if len(upstream.claims) != 1 || upstream.claims[0]["grant_id"] != "weekly_b" {
+			t.Fatalf("claims at five minutes = %v", upstream.claims)
+		}
+		if remaining := expiry.Sub(upstream.claimTimes[0]); remaining != 5*time.Minute {
+			t.Fatalf("redeemed %v before expiry", remaining)
+		}
+		if count, _, _ := account.bankedResets(); count != 4 || !account.routingCandidate().cooldown.IsZero() {
+			t.Fatalf("after reset count = %d, cooldown = %v", count, account.routingCandidate().cooldown)
+		}
+		srv.pollAllUsage(t.Context())
+		time.Sleep(6 * time.Minute)
+		synctest.Wait()
+		if len(upstream.claims) != 1 {
+			t.Fatalf("repeated claims = %v", upstream.claims)
+		}
+	})
+}
+
+func TestAutomaticResetOnlyClaimsExpiringAvailableGrants(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		now := time.Now()
+		grants := `{"cedar_ember":{"eligible":true,"grants":[
+			{"id":"expired","resets_left":1,"ends_at":"NOW"},
+			{"id":"paused","resets_left":1,"ends_at":"SOON","paused":true},
+			{"id":"empty","resets_left":0,"ends_at":"SOON"},
+			{"id":"permanent","resets_left":1},
+			{"resets_left":1,"ends_at":"SOON"},
+			{"id":"due","resets_left":3,"ends_at":"SOON"},
+			{"id":"later","resets_left":1,"ends_at":"LATER"}
+		]}}`
+		upstream := &resetCreditUpstream{
+			grants: strings.NewReplacer(
+				"NOW", now.Format(time.RFC3339),
+				"SOON", now.Add(2*time.Minute).Format(time.RFC3339),
+				"LATER", now.Add(time.Hour).Format(time.RFC3339),
+			).Replace(grants),
+			result: `{"result":"not_limited"}`,
+		}
+		srv, account := watchTestResets(t, upstream)
+		account.extendCooldown(now.Add(time.Hour))
+		srv.pollAllUsage(t.Context())
+		synctest.Wait()
+		srv.pollAllUsage(t.Context())
+		time.Sleep(3 * time.Minute)
+		synctest.Wait()
+		if len(upstream.claims) != 1 || upstream.claims[0]["grant_id"] != "due" || !upstream.claimTimes[0].Equal(now) {
+			t.Fatalf("claims = %v at %v", upstream.claims, upstream.claimTimes)
+		}
+		if account.routingCandidate().cooldown.IsZero() {
+			t.Fatal("refused reset cleared cooldown")
+		}
+	})
+}
+
+func TestAutomaticResetRechecksExpiry(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		upstream := &resetCreditUpstream{grants: testResetGrants, result: `{"result":"reset"}`}
+		_, account := watchTestResets(t, upstream)
+		soon := time.Now().Add(6 * time.Minute)
+		account.adoptResetCredits(time.Now(), 1, []resetCredit{{ID: "weekly_b", ResetsLeft: 1, ExpiresAt: &soon}})
+		time.Sleep(3 * time.Minute)
+		synctest.Wait()
+		if len(upstream.polling) == 0 || len(upstream.claims) != 0 {
+			t.Fatalf("polls = %v, claims = %v after expiry moved", upstream.polling, upstream.claims)
+		}
+	})
+}
+
+func TestAutomaticResetRetriesUnconfirmedClaimUntilExpiry(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		expiry := time.Now().Add(90 * time.Second)
+		upstream := &resetCreditUpstream{
+			grants: strings.Replace(testResetGrants, "2099-01-01T00:00:00+00:00", expiry.Format(time.RFC3339), 1),
+			result: `{"result":"unavailable"}`,
+		}
+		srv, _ := watchTestResets(t, upstream)
+		srv.pollAllUsage(t.Context())
+		time.Sleep(4 * time.Minute)
+		synctest.Wait()
+		if len(upstream.claims) != 2 || upstream.claims[0]["request_id"] == "" || upstream.claims[0]["request_id"] != upstream.claims[1]["request_id"] {
+			t.Fatalf("expected one retry with the same request ID, got %v", upstream.claims)
+		}
+	})
+}
+
+func TestAutomaticResetSkipsInactiveAccounts(t *testing.T) {
+	for _, status := range []accountStatus{accountPaused, accountNeedsReauth} {
+		t.Run(string(status), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				expiry := time.Now().Add(6 * time.Minute)
+				upstream := &resetCreditUpstream{
+					grants: strings.Replace(testResetGrants, "2099-01-01T00:00:00+00:00", expiry.Format(time.RFC3339), 1),
+					result: `{"result":"reset"}`,
+				}
+				srv, account := watchTestResets(t, upstream)
+				srv.pollAllUsage(t.Context())
+				synctest.Wait()
+				state := account.persisted()
+				if status == accountPaused {
+					state.Paused = true
+				} else {
+					state.Reauth = "expired"
+				}
+				account.applyPersisted(state)
+				time.Sleep(7 * time.Minute)
+				synctest.Wait()
+				if len(upstream.claims) != 0 {
+					t.Fatalf("claims for %s account = %v", status, upstream.claims)
+				}
+			})
+		})
 	}
 }
