@@ -228,12 +228,16 @@ func (s *server) stopRefreshes(cancel context.CancelFunc) error {
 }
 
 func (s *server) stopRefreshesContext(completion context.Context, cancel context.CancelFunc) error {
+	var shutdownErr error
+	if err := s.resets.wait(completion); err != nil {
+		shutdownErr = fmt.Errorf("automatic reset shutdown failed: %w", err)
+	}
 	s.refreshes.stop() // close registration before canceling request/network work
 	cancel()
 	if err := s.refreshes.wait(completion); err != nil {
-		return fmt.Errorf("refresh completion shutdown failed: %w", err)
+		return errors.Join(shutdownErr, fmt.Errorf("refresh completion shutdown failed: %w", err))
 	}
-	return nil
+	return shutdownErr
 }
 
 func defaultLogPath() string {

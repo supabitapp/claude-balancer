@@ -544,3 +544,47 @@ func TestShutdownWaitsForReservedReset(t *testing.T) {
 		}
 	})
 }
+
+func TestShutdownAllowsTokenRefreshForReservedReset(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		upstream := &resetCreditUpstream{
+			t:      t,
+			grants: testGrantsExpiringAt(time.Now().Add(4 * time.Minute)),
+			result: `{"result":"reset"}`,
+		}
+		account := newResetAccount()
+		account.LastRefresh = time.Now().Add(-tokenRefreshFallback + time.Second)
+		account.RefreshToken = "reset-refresh"
+		srv := newTestServer(t, []*Account{account})
+		ctx, cancel := context.WithCancel(srv.ctx)
+		defer cancel()
+		srv.ctx = ctx
+		refreshStarted := make(chan struct{})
+		srv.client = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			w := httptest.NewRecorder()
+			switch {
+			case r.URL.String() == claudeOAuthTokenURL:
+				close(refreshStarted)
+				time.Sleep(time.Second)
+				io.WriteString(w, `{"access_token":"access-token","expires_in":3600}`)
+			case r.URL.String() == claudeOAuthProfileURL:
+				io.WriteString(w, `{}`)
+			default:
+				if r.URL.Query().Has(resetCreditProgram) && len(upstream.polling) == 1 {
+					time.Sleep(2 * time.Second)
+				}
+				upstream.ServeHTTP(w, r)
+			}
+			return w.Result(), nil
+		})}
+		srv.pollAllUsage(ctx)
+		go srv.watchUsage(ctx, 10*time.Minute)
+		waitHTTPSignal(t, refreshStarted)
+		if err := srv.stopRefreshes(cancel); err != nil {
+			t.Fatal(err)
+		}
+		if len(upstream.claims) != 1 {
+			t.Fatalf("completed claims after token refresh = %v", upstream.claims)
+		}
+	})
+}
