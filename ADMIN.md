@@ -15,8 +15,10 @@ refusal without spending the reset.
 
 With usage polling enabled, the server tries one reset per account five
 minutes before the earliest available grant expires. If it discovers the
-grant later, it tries immediately. It skips paused accounts, accounts that
-need to sign in again, and grants without an expiry or ID.
+grant later, it tries immediately. If several grants expire together, it
+prefers one marked usable now. The server skips paused accounts, accounts
+that need to sign in again, and grants without an expiry or ID. A failed
+balance check can delay the attempt until after the grant expires.
 
 Before sending a request, the server records a five-minute hold on automatic
 redemption for that account. This includes manual requests. The hold covers

@@ -256,7 +256,7 @@ func (s *Store) initialize() error {
 		version = 10
 	}
 	if version == 10 {
-		if err := s.migrateAccountResets(); err != nil {
+		if err := s.migrateAutomaticResetHolds(); err != nil {
 			return err
 		}
 		version = 11

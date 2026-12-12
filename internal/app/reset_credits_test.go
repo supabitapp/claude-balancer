@@ -485,3 +485,25 @@ func TestManualResetPreventsAutomaticResetOnAnotherGrant(t *testing.T) {
 		}
 	})
 }
+
+func TestAutomaticResetReportsUpstreamAlreadyUsedOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		upstream := &resetCreditUpstream{
+			grants: testGrantsExpiringAt(time.Now().Add(4 * time.Minute)),
+			result: `{"result":"already_used"}`,
+		}
+		srv, account := watchTestResets(t, upstream)
+		srv.pollAllUsage(t.Context())
+		time.Sleep(5 * time.Minute)
+		synctest.Wait()
+		var events []Event
+		for _, event := range srv.stats.snapshot().Events {
+			if event.Kind == "automatic reset" && event.Account == account.id() {
+				events = append(events, event)
+			}
+		}
+		if len(events) != 1 || events[0].Detail != "already_used" || len(upstream.claims) != 1 {
+			t.Fatalf("events = %v, claims = %v", events, upstream.claims)
+		}
+	})
+}

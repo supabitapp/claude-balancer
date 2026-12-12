@@ -5,12 +5,12 @@ import (
 	"time"
 )
 
-const resetSchema = `CREATE TABLE IF NOT EXISTS account_resets (
+const resetSchema = `CREATE TABLE IF NOT EXISTS automatic_reset_holds (
 	account_id TEXT PRIMARY KEY REFERENCES accounts(account_id) ON DELETE CASCADE,
-	automatic_after_ns INTEGER NOT NULL
+	until_ns INTEGER NOT NULL
 ) STRICT, WITHOUT ROWID;`
 
-func (s *Store) migrateAccountResets() error {
+func (s *Store) migrateAutomaticResetHolds() error {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return err
@@ -25,12 +25,19 @@ func (s *Store) migrateAccountResets() error {
 	return tx.Commit()
 }
 
-func (s *Store) ClaimReset(ctx context.Context, accountID string, now, until time.Time, automatic bool) (time.Time, bool, error) {
-	result, err := s.db.ExecContext(ctx, `INSERT INTO account_resets (account_id, automatic_after_ns)
-		SELECT account_id, ? FROM accounts WHERE account_id = ? AND (? OR (paused = 0 AND reauth = ''))
-		ON CONFLICT (account_id) DO UPDATE SET automatic_after_ns = excluded.automatic_after_ns
-		WHERE ? OR account_resets.automatic_after_ns <= ?`,
-		encodeTime(until), accountID, !automatic, !automatic, encodeTime(now))
+func (s *Store) HoldAutomaticResets(ctx context.Context, accountID string, until time.Time) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO automatic_reset_holds (account_id, until_ns) VALUES (?, ?)
+		ON CONFLICT (account_id) DO UPDATE SET until_ns = max(until_ns, excluded.until_ns)`,
+		accountID, encodeTime(until))
+	return err
+}
+
+func (s *Store) ReserveAutomaticReset(ctx context.Context, accountID string, now, until time.Time) (time.Time, bool, error) {
+	result, err := s.db.ExecContext(ctx, `INSERT INTO automatic_reset_holds (account_id, until_ns)
+		SELECT account_id, ? FROM accounts WHERE account_id = ? AND paused = 0 AND reauth = ''
+		ON CONFLICT (account_id) DO UPDATE SET until_ns = excluded.until_ns
+		WHERE automatic_reset_holds.until_ns <= ?`,
+		encodeTime(until), accountID, encodeTime(now))
 	if err != nil {
 		return time.Time{}, false, err
 	}
@@ -39,7 +46,7 @@ func (s *Store) ClaimReset(ctx context.Context, accountID string, now, until tim
 		return until, rows == 1, err
 	}
 	var heldUntil int64
-	err = s.db.QueryRowContext(ctx, `SELECT coalesce(max(automatic_after_ns), 0)
-		FROM account_resets WHERE account_id = ?`, accountID).Scan(&heldUntil)
+	err = s.db.QueryRowContext(ctx, `SELECT coalesce(max(until_ns), 0)
+		FROM automatic_reset_holds WHERE account_id = ?`, accountID).Scan(&heldUntil)
 	return decodeTime(heldUntil), false, err
 }
