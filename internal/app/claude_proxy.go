@@ -838,29 +838,13 @@ func (s *server) selectClaudeAccountForModel(owners []string, skip map[string]bo
 			}
 		}
 	}
-	var candidates []*Account
-	selectedRank := 2
+	var candidates []routingCandidate
 	for _, account := range accounts {
-		if !eligible(account) {
-			continue
-		}
-		candidate := account.routingCandidate()
-		rank := 1
-		if candidate.mode == routingModePriority {
-			rank = 0
-		}
-		if rank < selectedRank {
-			candidates = candidates[:0]
-			selectedRank = rank
-		}
-		if rank == selectedRank {
-			candidates = append(candidates, account)
+		if eligible(account) {
+			candidates = append(candidates, account.routingCandidate())
 		}
 	}
-	if len(candidates) == 0 {
-		return nil
-	}
-	return s.pool.selectClaudeRoundRobin(model, candidates)
+	return selectFreshAccount(candidates, model, now)
 }
 
 func claudeAccountEligible(a *Account, skip map[string]bool, model string, fast bool, now time.Time) bool {
@@ -878,7 +862,7 @@ func claudeAccountEligible(a *Account, skip map[string]bool, model string, fast 
 	if fast && !a.fastEligible(now) {
 		return false
 	}
-	return !candidate.paused && candidate.reauth == "" && !now.Before(candidate.cooldown)
+	return candidate.routingEnabled() && !candidate.paused && candidate.reauth == "" && !now.Before(candidate.cooldown)
 }
 
 func (s *server) claudeAccountAvailable(skip map[string]bool, model string) bool {

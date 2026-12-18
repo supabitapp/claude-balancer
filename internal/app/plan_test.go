@@ -68,18 +68,18 @@ func TestClaudeProfilePlanMarksAccountsWithoutSubscriptionFree(t *testing.T) {
 func TestFreeAccountsAreExcludedFromRouting(t *testing.T) {
 	free := testAccountWithPlan("free", 0, "free")
 	paid := testAccountWithPlan("paid", 80, "default_claude_max_20x")
-	pool := &Pool{accounts: []*Account{free, paid}}
+	srv := &server{pool: &Pool{accounts: []*Account{free, paid}}}
 
 	if got := free.routingCandidate().status(time.Now()); got != accountNotRouted {
 		t.Fatalf("free account status = %s, want %s", got, accountNotRouted)
 	}
-	if got := pool.route(nil, nil).account; got != paid {
+	if got := srv.selectClaudeAccount(nil, nil); got != paid {
 		t.Fatalf("fresh route = %v, want paid account", got)
 	}
-	if got := pool.route([]string{"free"}, nil).account; got != paid {
+	if got := srv.selectClaudeAccount([]string{claudeAccountID(free)}, nil); got != paid {
 		t.Fatalf("owned route = %v, want paid account", got)
 	}
-	if got := pool.route(nil, map[string]bool{"paid": true}).account; got != nil {
+	if got := srv.selectClaudeAccount(nil, map[string]bool{claudeAccountID(paid): true}); got != nil {
 		t.Fatalf("route with only a free account = %v, want none", got.id())
 	}
 }

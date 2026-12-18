@@ -13,7 +13,10 @@ credential state, model-level cooldowns, and the latest five-hour, seven-day,
 and Fable-specific seven-day usage windows. Selection removes paused,
 reauthentication-required, cooldown, and exhausted accounts before comparing
 priority and available capacity. Fable requests also skip an account whose
-Fable-scoped window is exhausted. Included quota is preferred. A positive
+Fable-scoped window is exhausted. Capacity is the most-used of the five-hour
+and seven-day windows, and also the Fable window for Fable requests. A new
+conversation goes to the account with the most capacity left; accounts within
+one point of it take turns by least recent use. Included quota is preferred. A positive
 credit balance can be used only when no eligible account has included quota and
 spend limits allow it.
 

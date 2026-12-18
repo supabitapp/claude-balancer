@@ -43,7 +43,7 @@ func TestAccountsPausedModeReloadInvalidatesOwner(t *testing.T) {
 	if change.updated != 1 || len(change.unavailable) != 1 || change.unavailable[0] != (accountUnavailable{id: account.id(), reason: routingReasonOwnerPaused}) {
 		t.Fatalf("change = %+v, want paused owner invalidated", change)
 	}
-	if got := srv.pool.route([]string{account.id()}, nil).account; got != nil {
+	if got := srv.selectClaudeAccount([]string{claudeAccountID(account)}, nil); got != nil {
 		t.Fatal("account still routed after reloading CLI pause")
 	}
 }

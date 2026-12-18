@@ -20,40 +20,10 @@ const (
 )
 
 type Pool struct {
-	store        *StateStore
-	storageMu    contextMutex
-	mu           sync.RWMutex
-	accounts     []*Account
-	routingMu    sync.Mutex
-	claudeCursor map[string]string
-}
-
-func (p *Pool) selectClaudeRoundRobin(model string, accounts []*Account) *Account {
-	if len(accounts) == 0 {
-		return nil
-	}
-	ordered := append([]*Account(nil), accounts...)
-	slices.SortFunc(ordered, func(left, right *Account) int {
-		return strings.Compare(claudeAccountID(left), claudeAccountID(right))
-	})
-	model = canonicalClaudeModel(model)
-	p.routingMu.Lock()
-	defer p.routingMu.Unlock()
-	if p.claudeCursor == nil {
-		p.claudeCursor = make(map[string]string)
-	}
-	previous := p.claudeCursor[model]
-	selected := ordered[0]
-	if previous != "" {
-		for _, account := range ordered {
-			if claudeAccountID(account) > previous {
-				selected = account
-				break
-			}
-		}
-	}
-	p.claudeCursor[model] = claudeAccountID(selected)
-	return selected
+	store     *StateStore
+	storageMu contextMutex
+	mu        sync.RWMutex
+	accounts  []*Account
 }
 
 type routingCandidate struct {
@@ -72,23 +42,8 @@ type routingCandidate struct {
 	credits         *creditsPayload
 	creditsRejected bool
 	spent           bool
-	pressure        float64
 	lastUsed        time.Time
 	mode            routingMode
-}
-
-type routingDecision struct {
-	account        *Account
-	blocked        string
-	priorOwner     string
-	candidates     []routingCandidate
-	now            time.Time
-	creditFallback bool
-	retryAt        time.Time
-}
-
-func (d routingDecision) moved() bool {
-	return d.priorOwner != "" && d.account != nil && d.priorOwner != d.account.id()
 }
 
 type routingPriority struct {
@@ -241,77 +196,23 @@ func (p *Pool) persistAccountStateContext(ctx context.Context, state accountStat
 	return persisted, err
 }
 
-func (p *Pool) route(owners []string, skip map[string]bool) routingDecision {
-	now := time.Now()
-	decision := routingDecision{now: now}
-	if len(owners) > 0 {
-		decision.priorOwner = owners[0]
+func selectFreshAccount(candidates []routingCandidate, model string, now time.Time) *Account {
+	if len(candidates) == 0 {
+		return nil
 	}
-	for _, account := range p.all() {
-		decision.candidates = append(decision.candidates, account.routingCandidate())
-	}
-	for _, owner := range owners {
-		for i := range decision.candidates {
-			candidate := &decision.candidates[i]
-			if candidate.id != owner || !candidate.routingEnabled() || candidate.paused || candidate.reauth != "" || candidate.spent || candidate.weeklyExhausted() {
-				continue
-			}
-			if !candidate.quotaKnown() || !now.After(candidate.cooldown) {
-				decision.blocked = owner
-				decision.retryAt = decision.cooldownRecovery()
-				return decision
-			}
-			if !skip[candidate.id] {
-				decision.account = candidate.account
-				return decision
-			}
-		}
-	}
-	decision.account = selectFreshAccount(decision.candidates, now, func(candidate routingCandidate) bool {
-		return !skip[candidate.id] && candidate.available(now)
-	})
-	if decision.account != nil {
-		return decision
-	}
-	// Use included quota throughout the pool before charging an account's credits.
-	for _, owner := range owners {
-		for i := range decision.candidates {
-			candidate := &decision.candidates[i]
-			if candidate.id == owner && !skip[candidate.id] && candidate.creditAvailable(now) {
-				decision.account = candidate.account
-				decision.creditFallback = true
-				return decision
-			}
-		}
-	}
-	decision.account = selectFreshAccount(decision.candidates, now, func(candidate routingCandidate) bool {
-		return !skip[candidate.id] && candidate.creditAvailable(now)
-	})
-	decision.creditFallback = decision.account != nil
-	decision.retryAt = decision.cooldownRecovery()
-	return decision
-}
-
-func selectFreshAccount(candidates []routingCandidate, now time.Time, eligible func(routingCandidate) bool) *Account {
-	var least *routingCandidate
+	least := &candidates[0]
 	for i := range candidates {
 		candidate := &candidates[i]
-		if !eligible(*candidate) {
-			continue
-		}
-		if least == nil || cmp.Or(candidate.comparePriority(*least, now), cmp.Compare(candidate.pressure, least.pressure)) < 0 {
+		if cmp.Or(candidate.comparePriority(*least, now), cmp.Compare(candidate.pressure(model), least.pressure(model))) < 0 {
 			least = candidate
 		}
-	}
-	if least == nil {
-		return nil
 	}
 	// Anchor the tolerance to the cohort minimum. Pairwise pressure ties can
 	// form cycles and make selection depend on the order of the account list.
 	best := least
 	for i := range candidates {
 		candidate := &candidates[i]
-		if !eligible(*candidate) || candidate.comparePriority(*least, now) != 0 || candidate.pressure > least.pressure+1 {
+		if candidate.comparePriority(*least, now) != 0 || candidate.pressure(model) > least.pressure(model)+1 {
 			continue
 		}
 		if cmp.Or(candidate.lastUsed.Compare(best.lastUsed), cmp.Compare(candidate.id, best.id)) < 0 {
@@ -353,14 +254,17 @@ func (a *Account) routingCandidate() routingCandidate {
 		credits:         cloneCredits(a.credits),
 		creditsRejected: a.creditsRejected,
 		spent:           a.spent || spendLimitReached(a.spendControl),
-		pressure:        a.pressure(),
 		lastUsed:        a.lastUsed,
 		mode:            a.accountState.effectiveRoutingMode(),
 	}
 }
 
-func (c routingCandidate) available(now time.Time) bool {
-	return c.routingEnabled() && !c.paused && c.reauth == "" && !c.spent && !c.weeklyExhausted() && c.quotaKnown() && now.After(c.cooldown)
+func (c routingCandidate) pressure(model string) float64 {
+	used := max(c.primary.usedPercent, c.secondary.usedPercent)
+	if isFableModel(model) {
+		used = max(used, c.fable.usedPercent)
+	}
+	return used
 }
 
 func (c routingCandidate) status(now time.Time) accountStatus {
