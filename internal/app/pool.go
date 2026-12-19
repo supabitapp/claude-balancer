@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math"
 	"net/http"
 	"slices"
 	"strconv"
@@ -307,7 +306,7 @@ func (c routingCandidate) routingPriority(now time.Time) (routingPriority, bool)
 	if credit, ok := expiringResetCredit(c.resetCredits.details, now); ok {
 		priority.expiresAt = *credit.ExpiresAt
 	}
-	weeklyResetsSoon := weekly.minutes >= 7*24*60 && remaining > 0 && weekly.resetsAt.After(now) && !weekly.resetsAt.After(now.Add(resetPriorityLead))
+	weeklyResetsSoon := weekly.minutes >= 7*24*60 && weekly.resetsAt.After(now) && !weekly.resetsAt.After(now.Add(resetPriorityLead))
 	if weeklyResetsSoon && (priority.expiresAt.IsZero() || weekly.resetsAt.Before(priority.expiresAt)) {
 		priority.expiresAt, priority.weeklyReset = weekly.resetsAt, true
 	}
@@ -357,7 +356,7 @@ func (p *Pool) count() int {
 
 func claudeHeaderWindow(h http.Header, scope string, minutes int, now time.Time) window {
 	utilization, err := strconv.ParseFloat(claudeHeaderValue(h, "anthropic-ratelimit-unified-"+scope+"-utilization"), 64)
-	if err != nil || math.IsNaN(utilization) || math.IsInf(utilization, 0) || utilization < 0 {
+	if err != nil {
 		return window{}
 	}
 	w := window{usedPercent: utilization * 100, minutes: minutes, seenAt: now}
