@@ -204,7 +204,7 @@ func selectFreshAccount(candidates []routingCandidate, model string, now time.Ti
 	least := &candidates[0]
 	for i := range candidates {
 		candidate := &candidates[i]
-		if cmp.Or(candidate.comparePriority(*least, now), cmp.Compare(candidate.pressure(model), least.pressure(model))) < 0 {
+		if cmp.Or(candidate.comparePriority(*least, now), cmp.Compare(candidate.pressure(model, now), least.pressure(model, now))) < 0 {
 			least = candidate
 		}
 	}
@@ -213,7 +213,7 @@ func selectFreshAccount(candidates []routingCandidate, model string, now time.Ti
 	best := least
 	for i := range candidates {
 		candidate := &candidates[i]
-		if candidate.comparePriority(*least, now) != 0 || candidate.pressure(model) > least.pressure(model)+1 {
+		if candidate.comparePriority(*least, now) != 0 || candidate.pressure(model, now) > least.pressure(model, now)+1 {
 			continue
 		}
 		if cmp.Or(candidate.lastUsed.Compare(best.lastUsed), cmp.Compare(candidate.id, best.id)) < 0 {
@@ -260,10 +260,10 @@ func (a *Account) routingCandidate() routingCandidate {
 	}
 }
 
-func (c routingCandidate) pressure(model string) float64 {
-	used := max(c.primary.usedPercent, c.secondary.usedPercent)
+func (c routingCandidate) pressure(model string, now time.Time) float64 {
+	used := max(c.primary.usedPercentAt(now), c.secondary.usedPercentAt(now))
 	if isFableModel(model) {
-		used = max(used, c.fable.usedPercent)
+		used = max(used, c.fable.usedPercentAt(now))
 	}
 	return used
 }
@@ -306,7 +306,7 @@ func (c routingCandidate) routingPriority(now time.Time) (routingPriority, bool)
 	if credit, ok := expiringResetCredit(c.resetCredits.details, now); ok {
 		priority.expiresAt = *credit.ExpiresAt
 	}
-	weeklyResetsSoon := weekly.minutes >= 7*24*60 && weekly.resetsAt.After(now) && !weekly.resetsAt.After(now.Add(resetPriorityLead))
+	weeklyResetsSoon := weekly.minutes >= 7*24*60 && remaining > 0 && weekly.resetsAt.After(now) && !weekly.resetsAt.After(now.Add(resetPriorityLead))
 	if weeklyResetsSoon && (priority.expiresAt.IsZero() || weekly.resetsAt.Before(priority.expiresAt)) {
 		priority.expiresAt, priority.weeklyReset = weekly.resetsAt, true
 	}
@@ -352,40 +352,6 @@ func (p *Pool) count() int {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
 	return len(p.accounts)
-}
-
-func claudeHeaderWindow(h http.Header, scope string, minutes int, now time.Time) window {
-	utilization, err := strconv.ParseFloat(claudeHeaderValue(h, "anthropic-ratelimit-unified-"+scope+"-utilization"), 64)
-	if err != nil {
-		return window{}
-	}
-	w := window{usedPercent: utilization * 100, minutes: minutes, seenAt: now}
-	if reset, err := strconv.ParseInt(claudeHeaderValue(h, "anthropic-ratelimit-unified-"+scope+"-reset"), 10, 64); err == nil {
-		w.resetsAt = time.Unix(reset, 0)
-	}
-	return w
-}
-
-func (a *Account) observe(h http.Header, model string) {
-	now := time.Now()
-	primary := claudeHeaderWindow(h, "5h", 5*60, now)
-	secondary := claudeHeaderWindow(h, "7d", 7*24*60, now)
-	var fable window
-	if isFableModel(model) {
-		fable = claudeHeaderWindow(h, "7d_oi", 7*24*60, now)
-	}
-
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if primary.known() {
-		a.primary = primary
-	}
-	if secondary.known() {
-		a.secondary = secondary
-	}
-	if fable.known() {
-		a.fable = fable
-	}
 }
 
 func (a *Account) accepted(at time.Time) {

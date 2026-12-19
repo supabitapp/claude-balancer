@@ -405,6 +405,7 @@ func (s *server) claudeMessagesHTTP(w http.ResponseWriter, r *http.Request) {
 		s.reserveClaudeRoute(route, routeModel, account, expectedOwner)
 		superseded = append(superseded, claudeAccountID(account))
 		sent := time.Now()
+		account.accepted(sent)
 		response, requestErr := s.doClaudeMessages(ctx, r, body, account)
 		if requestErr != nil {
 			skip[claudeAccountID(account)] = true
@@ -414,7 +415,7 @@ func (s *server) claudeMessagesHTTP(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadGateway, "Claude upstream unavailable")
 			return
 		}
-		account.observe(response.Header, parsed.Model)
+		account.observeClaudeUsage(response.Header, parsed.Model, sent)
 		if response.StatusCode == http.StatusUnauthorized {
 			id := claudeAccountID(account)
 			if !refreshed[id] {
@@ -733,6 +734,7 @@ func (s *server) claudeModels(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		defer response.Body.Close()
+		account.observeClaudeHeaders(response.Header)
 		copyClaudeResponseHeaders(w.Header(), response.Header)
 		w.WriteHeader(response.StatusCode)
 		_, _ = io.CopyN(w, response.Body, claudeMaxResponseBody)
@@ -801,7 +803,7 @@ func (s *server) claudeModelRetryAfter(model string) time.Duration {
 	var eligible bool
 	for _, account := range s.pool.all() {
 		candidate := account.routingCandidate()
-		if !strings.EqualFold(candidate.provider, "claude") || candidate.id == "" || candidate.paused || candidate.reauth != "" || now.Before(candidate.cooldown) || account.modelRefused(model, now) {
+		if !strings.EqualFold(candidate.provider, "claude") || candidate.id == "" || !candidate.routingEnabled() || candidate.paused || candidate.reauth != "" || now.Before(candidate.cooldown) || account.modelRefused(model, now) {
 			continue
 		}
 		eligible = true
@@ -1127,13 +1129,11 @@ func (s *server) recordClaudeRoute(route claudeRoute, model string, account *Acc
 	if account == nil || s.pool == nil || s.pool.store == nil || len(route.writeKeys(model)) == 0 {
 		return
 	}
-	at := time.Now()
 	keys := route.writeKeys(model)
-	stored := storedRoute{At: at, Thread: keys[0], Aliases: keys[1:], Account: claudeAccountID(account)}
+	stored := storedRoute{At: time.Now(), Thread: keys[0], Aliases: keys[1:], Account: claudeAccountID(account)}
 	for _, owner := range expected {
 		_ = s.pool.store.recordRouteIfOwner(stored, owner, time.Time{})
 	}
-	account.accepted(at)
 }
 
 func claudeAccountID(account *Account) string {
@@ -1152,6 +1152,29 @@ func claudeAccountID(account *Account) string {
 		return fmt.Sprintf("claude-%x", sum[:8])
 	}
 	return ""
+}
+
+func claudeHeaderWindow(h http.Header, scope string, minutes int, at time.Time) window {
+	utilization, err := strconv.ParseFloat(claudeHeaderValue(h, "anthropic-ratelimit-unified-"+scope+"-utilization"), 64)
+	resetsAt := parseClaudeReset(claudeHeaderValue(h, "anthropic-ratelimit-unified-"+scope+"-reset"))
+	if err != nil || math.IsNaN(utilization) || math.IsInf(utilization, 0) || resetsAt.IsZero() {
+		return window{}
+	}
+	return window{usedPercent: math.Round(utilization*10000) / 100, minutes: minutes, resetsAt: resetsAt, seenAt: at}
+}
+
+func (a *Account) observeClaudeUsage(h http.Header, model string, requestedAt time.Time) {
+	primary := claudeHeaderWindow(h, "5h", 5*60, requestedAt)
+	secondary := claudeHeaderWindow(h, "7d", 7*24*60, requestedAt)
+	var fable window
+	if isFableModel(model) {
+		fable = claudeHeaderWindow(h, "7d_oi", 7*24*60, requestedAt)
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.primary = newerWindow(a.primary, primary)
+	a.secondary = newerWindow(a.secondary, secondary)
+	a.fable = newerWindow(a.fable, fable)
 }
 
 func (a *Account) observeClaudeHeaders(h http.Header) {

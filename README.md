@@ -189,11 +189,13 @@ admin sessions, and usage history. Keep the file and its backups private. The
 server should run behind HTTPS when it is reachable beyond loopback. Do not
 commit API keys, OAuth tokens, SSH keys, deployment hosts, or database backups.
 
-The repository includes a systemd user unit and
-`deploy/deploy-claude-balancer`. The deployment script builds the revision on
-the target machine, installs the binary, restarts the service when needed, and
-verifies `/stats` before reporting success. Configure deployment credentials in
-the deployment system's secret store rather than in the repository.
+Every push to `main` runs `scripts/verify` and then `scripts/deploy-cubicle`
+from `.github/workflows/deploy.yml`. The deploy script builds a linux/amd64
+binary, uploads it to the Cubicle Box through the Cubicle API, swaps it in, and
+restarts `claude-balancer.service`. It keeps the previous binary and restores it
+unless the new one serves `/stats` within 30 seconds. The workflow reads the
+`CUBICLE_API_KEY` (write scope) and `CUBICLE_BOX` secrets from the `production`
+environment. The same variables deploy a clean local checkout.
 
 ## Development
 
