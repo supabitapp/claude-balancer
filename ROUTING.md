@@ -13,10 +13,22 @@ credential state, model-level cooldowns, and the latest five-hour, seven-day,
 and Fable-specific seven-day usage windows. Selection removes paused,
 reauthentication-required, cooldown, and exhausted accounts before comparing
 priority and available capacity. Fable requests also skip an account whose
-Fable-scoped window is exhausted. Capacity is the most-used of the five-hour
-and seven-day windows, and also the Fable window for Fable requests. A new
-conversation goes to the account with the most capacity left; accounts within
-one point of it take turns by least recent use. Included quota is preferred. A positive
+Fable-scoped window is exhausted. A new conversation goes, in order, to:
+
+1. An account in `priority` mode.
+2. An account whose quota is about to expire: a banked reset that expires, or a
+   weekly window that resets with capacity left, within 24 hours. The earliest
+   expiry goes first.
+3. The account with the lowest peak usage across its five-hour and seven-day
+   windows, and also its Fable window for Fable requests. Accounts within one
+   point of the lowest take turns by least recent use.
+
+Usage comes from the account poll and from the
+`anthropic-ratelimit-unified-{5h,7d,7d_oi}-utilization` and `-reset` headers on
+every Claude response, so selection sees each turn's usage without waiting for
+the next poll. `7d_oi` updates the Fable window only on Fable responses.
+
+Included quota is preferred. A positive
 credit balance can be used only when no eligible account has included quota and
 spend limits allow it.
 

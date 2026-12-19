@@ -414,6 +414,7 @@ func (s *server) claudeMessagesHTTP(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadGateway, "Claude upstream unavailable")
 			return
 		}
+		account.observe(response.Header, parsed.Model)
 		if response.StatusCode == http.StatusUnauthorized {
 			id := claudeAccountID(account)
 			if !refreshed[id] {

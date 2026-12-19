@@ -806,6 +806,7 @@ type spendControlStatsResponse struct {
 type routingPriorityStatsResponse struct {
 	ExpiresAt        time.Time `json:"expires_at"`
 	RemainingPercent float64   `json:"remaining_percent"`
+	WeeklyReset      bool      `json:"weekly_reset,omitempty"`
 }
 
 type resetCreditStatsResponse struct {
@@ -894,6 +895,7 @@ func (s *server) statsResponseAt(now time.Time, snapshot Snapshot) statsResponse
 			routingPriority = &routingPriorityStatsResponse{
 				ExpiresAt:        priority.expiresAt,
 				RemainingPercent: priority.remainingPercent,
+				WeeklyReset:      priority.weeklyReset,
 			}
 		}
 		spendControl := spendControlStats(candidate.spendControl)

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"slices"
 	"strconv"
@@ -49,6 +50,7 @@ type routingCandidate struct {
 type routingPriority struct {
 	expiresAt        time.Time
 	remainingPercent float64
+	weeklyReset      bool
 }
 
 func indexOf(accounts []*Account, id string) int {
@@ -296,18 +298,20 @@ func (c routingCandidate) quotaKnown() bool {
 }
 
 func (c routingCandidate) routingPriority(now time.Time) (routingPriority, bool) {
-	remaining, known := remainingPercent(longestWindow(c.primary, c.secondary))
+	weekly := longestWindow(c.primary, c.secondary)
+	remaining, known := remainingPercent(weekly)
 	if !known {
 		return routingPriority{}, false
 	}
-	credit, ok := expiringResetCredit(c.resetCredits.details, now)
-	if !ok {
-		return routingPriority{}, false
+	priority := routingPriority{remainingPercent: remaining}
+	if credit, ok := expiringResetCredit(c.resetCredits.details, now); ok {
+		priority.expiresAt = *credit.ExpiresAt
 	}
-	return routingPriority{
-		expiresAt:        *credit.ExpiresAt,
-		remainingPercent: remaining,
-	}, true
+	weeklyResetsSoon := weekly.minutes >= 7*24*60 && remaining > 0 && weekly.resetsAt.After(now) && !weekly.resetsAt.After(now.Add(resetPriorityLead))
+	if weeklyResetsSoon && (priority.expiresAt.IsZero() || weekly.resetsAt.Before(priority.expiresAt)) {
+		priority.expiresAt, priority.weeklyReset = weekly.resetsAt, true
+	}
+	return priority, !priority.expiresAt.IsZero()
 }
 
 func (c routingCandidate) comparePriority(other routingCandidate, now time.Time) int {
@@ -351,24 +355,26 @@ func (p *Pool) count() int {
 	return len(p.accounts)
 }
 
-func readWindow(h http.Header, prefix string) window {
-	used, err := strconv.ParseFloat(h.Get(prefix+"-used-percent"), 64)
-	if err != nil {
+func claudeHeaderWindow(h http.Header, scope string, minutes int, now time.Time) window {
+	utilization, err := strconv.ParseFloat(claudeHeaderValue(h, "anthropic-ratelimit-unified-"+scope+"-utilization"), 64)
+	if err != nil || math.IsNaN(utilization) || math.IsInf(utilization, 0) || utilization < 0 {
 		return window{}
 	}
-	w := window{usedPercent: used, seenAt: time.Now()}
-	if minutes, err := strconv.Atoi(h.Get(prefix + "-window-minutes")); err == nil {
-		w.minutes = minutes
-	}
-	if secs, err := strconv.ParseInt(h.Get(prefix+"-reset-at"), 10, 64); err == nil {
-		w.resetsAt = time.Unix(secs, 0)
+	w := window{usedPercent: utilization * 100, minutes: minutes, seenAt: now}
+	if reset, err := strconv.ParseInt(claudeHeaderValue(h, "anthropic-ratelimit-unified-"+scope+"-reset"), 10, 64); err == nil {
+		w.resetsAt = time.Unix(reset, 0)
 	}
 	return w
 }
 
-func (a *Account) observe(h http.Header) {
-	primary := readWindow(h, "anthropic-ratelimit-5h")
-	secondary := readWindow(h, "anthropic-ratelimit-7d")
+func (a *Account) observe(h http.Header, model string) {
+	now := time.Now()
+	primary := claudeHeaderWindow(h, "5h", 5*60, now)
+	secondary := claudeHeaderWindow(h, "7d", 7*24*60, now)
+	var fable window
+	if isFableModel(model) {
+		fable = claudeHeaderWindow(h, "7d_oi", 7*24*60, now)
+	}
 
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -377,6 +383,9 @@ func (a *Account) observe(h http.Header) {
 	}
 	if secondary.known() {
 		a.secondary = secondary
+	}
+	if fable.known() {
+		a.fable = fable
 	}
 }
 
