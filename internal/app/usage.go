@@ -272,6 +272,7 @@ func (u usageWindow) window(fetchedAt time.Time) window {
 }
 
 func (s *server) pollUsage(ctx context.Context, account *Account) error {
+	requestedAt := time.Now()
 	resp, err := s.doAccountRequest(ctx, account, http.MethodGet, accountAPIBaseURL+"/usage", nil)
 	if err != nil {
 		return err
@@ -286,10 +287,9 @@ func (s *server) pollUsage(ctx context.Context, account *Account) error {
 	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
 		return err
 	}
-	fetchedAt := time.Now()
-	primary, secondary, fable := payload.windows(fetchedAt)
+	primary, secondary, fable := payload.windows(requestedAt)
 	account.adopt(
-		fetchedAt,
+		requestedAt,
 		payload.PlanType,
 		primary,
 		secondary,
@@ -531,15 +531,9 @@ func (a *Account) adopt(fetchedAt time.Time, planType string, primary, secondary
 	if planType != "" {
 		a.planType = planType
 	}
-	if primary.known() {
-		a.primary = primary
-	}
-	if secondary.known() {
-		a.secondary = secondary
-	}
-	if fable.known() {
-		a.fable = fable
-	}
+	a.primary = newerWindow(a.primary, primary)
+	a.secondary = newerWindow(a.secondary, secondary)
+	a.fable = newerWindow(a.fable, fable)
 	if banked != nil && (!a.resetCredits.known || a.resetCredits.count != *banked) {
 		a.resetCredits = resetCreditState{known: true, count: *banked}
 	}

@@ -74,7 +74,7 @@ func (s *server) claudeModelRefusedEverywhere(model string, now time.Time) bool 
 	refused := false
 	for _, account := range s.pool.all() {
 		candidate := account.routingCandidate()
-		if !strings.EqualFold(candidate.provider, "claude") || candidate.id == "" || candidate.paused || candidate.reauth != "" {
+		if !strings.EqualFold(candidate.provider, "claude") || candidate.id == "" || !candidate.routingEnabled() || candidate.paused || candidate.reauth != "" {
 			continue
 		}
 		if !account.modelRefused(model, now) {

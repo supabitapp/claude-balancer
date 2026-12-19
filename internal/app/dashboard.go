@@ -989,8 +989,13 @@ func dashboardRoutingPriorityInfo(now time.Time, priority *routingPriorityStatsR
 	if priority == nil {
 		return ""
 	}
+	expiring := "a banked reset expires"
+	if priority.WeeklyReset {
+		expiring = "weekly limits reset"
+	}
 	return fmt.Sprintf(
-		"Prioritized for new connections: a banked reset expires in %s; %s weekly capacity remains.",
+		"Prioritized for new connections: %s in %s; %s weekly capacity remains.",
+		expiring,
 		short(priority.ExpiresAt.Sub(now)),
 		formatPercent(priority.RemainingPercent),
 	)

@@ -117,6 +117,7 @@ func (s *server) dialClaudeSpeech(ctx context.Context, endpoint string, inbound 
 		conn, response, err := s.dialClaudeSpeechAccount(ctx, endpoint, inbound, account)
 		switch {
 		case err == nil:
+			account.accepted(time.Now())
 			return conn, account, nil, nil
 		case response == nil || response.StatusCode < http.StatusBadRequest:
 			return nil, nil, nil, err

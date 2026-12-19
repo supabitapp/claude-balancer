@@ -37,6 +37,7 @@ func routingLogAttrs(candidate routingCandidate, now time.Time) []any {
 		attrs = append(attrs,
 			"reset_priority_expires_at", priority.expiresAt,
 			"reset_priority_remaining_percent", priority.remainingPercent,
+			"reset_priority_weekly_reset", priority.weeklyReset,
 		)
 	}
 	return attrs

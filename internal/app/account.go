@@ -136,6 +136,20 @@ func (s accountState) effectiveRoutingMode() routingMode {
 
 func (w window) known() bool { return !w.seenAt.IsZero() }
 
+func (w window) usedPercentAt(now time.Time) float64 {
+	if !w.resetsAt.IsZero() && !w.resetsAt.After(now) {
+		return 0
+	}
+	return w.usedPercent
+}
+
+func newerWindow(current, observed window) window {
+	if observed.known() && !observed.seenAt.Before(current.seenAt) {
+		return observed
+	}
+	return current
+}
+
 func (w window) exhausted(now time.Time) bool {
 	return w.known() && w.usedPercent >= 100 && (w.resetsAt.IsZero() || w.resetsAt.After(now))
 }

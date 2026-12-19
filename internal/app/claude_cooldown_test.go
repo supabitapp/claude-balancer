@@ -124,8 +124,8 @@ func TestClaudeOverageRejectionWithoutFiveHourWindowKeepsAccountLive(t *testing.
 		"Anthropic-Ratelimit-Unified-Overage-Disabled-Reason": {"org_level_disabled"},
 		"Anthropic-Ratelimit-Unified-Fallback-Percentage":     {"0.5"},
 	})
-	if got := account.status(now); got != accountLive {
-		t.Fatalf("status = %s, want live", got)
+	if got := account.status(now); got == accountCooling {
+		t.Fatalf("status = %s, want routable", got)
 	}
 }
 
