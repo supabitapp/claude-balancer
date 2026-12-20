@@ -45,8 +45,8 @@ func (s *server) quotaJSON(w http.ResponseWriter, r *http.Request) {
 
 func (c routingCandidate) quota(now time.Time) quotaAccount {
 	digest := sha256.Sum256([]byte(c.id))
-	id := hex.EncodeToString(digest[:16])
-	account := quotaAccount{ID: id, Label: "Account " + id[:8], Windows: make([]quotaWindow, 0, 3)}
+	accountID := hex.EncodeToString(digest[:16])
+	account := quotaAccount{ID: accountID, Label: "Account " + accountID[:8], Windows: make([]quotaWindow, 0, 3)}
 	add := func(id, kind, label string, reading window) {
 		if !reading.known() || math.IsNaN(reading.usedPercent) || math.IsInf(reading.usedPercent, 0) {
 			return
