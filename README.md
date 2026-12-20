@@ -64,6 +64,28 @@ Use `POST /v1/messages` for clients that expect the standard Messages API base
 URL. The `/messages` alias is available for clients whose configured base URL
 already includes `/v1`.
 
+## Show account quotas in Supaterm
+
+1. In **Settings → Providers → Usage providers**, select **Add HTTP source**.
+2. Set **Endpoint URL** to `http://127.0.0.1:8317/v1/quota` if the Supaterm
+   server and balancer run on the same host. Otherwise use a direct HTTPS URL
+   reachable from the Supaterm server. Supaterm does not follow redirects.
+3. Paste a balancer client key into **Bearer token** without the `Bearer `
+   prefix and save. Leave it blank only for an isolated `-no-auth` server.
+   A dedicated key from `claude-balancer keys add supaterm` can be revoked
+   separately. Like any client key, it also authorizes proxy requests.
+
+`GET /v1/quota` returns version 1 JSON with an opaque ID and a short
+fingerprint label for each account, including paused accounts. Supaterm shows
+the cached five-hour, weekly, and Fable weekly usage percentages and any
+known reset times. A measured zero appears as 0% used. Unknown and expired
+windows stay absent until the balancer observes fresh usage, so accounts can
+appear with no windows after startup.
+
+Reading quotas never triggers an upstream refresh. This source provides no
+admin or reset actions and does not associate accounts with a specific
+Supaterm provider instance.
+
 ## HTTP routes
 
 | Route | Purpose | Authentication |
@@ -75,6 +97,7 @@ already includes `/v1`.
 | `/messages` | Messages API alias | Client API key |
 | `/v1/messages/count_tokens` | Claude count-tokens API | Client API key |
 | `/v1/models` | Models available through the account pool | Client API key |
+| `/v1/quota` | Cached account usage windows for Supaterm (GET) | Client API key |
 | `/api/ws/speech_to_text/voice_stream` | Claude speech-to-text WebSocket relay | Client API key |
 | `/stats` | JSON account and token statistics | None |
 
