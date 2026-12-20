@@ -3,10 +3,11 @@ package app
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"net/http"
 	"net/http/httptest"
-	"slices"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -51,7 +52,7 @@ func TestQuotaClientKey(t *testing.T) {
 
 func TestQuotaCachedAccounts(t *testing.T) {
 	now := time.Now()
-	reset := now.Add(time.Hour).Truncate(time.Second)
+	reset := time.Date(2099, 1, 2, 3, 4, 5, 123456000, time.UTC)
 	first := testAccount("private-user", 0)
 	first.IDToken = `{"account_id":"private-user","organization_id":"private-org-a","email":"private@example.com"}`
 	first.Paused = true
@@ -71,7 +72,7 @@ func TestQuotaCachedAccounts(t *testing.T) {
 		return "private-client", key == "private-key", nil
 	}
 	handler := s.routes()
-	fetch := func() (quotaAccount, quotaAccount) {
+	check := func(weekly float64) {
 		t.Helper()
 		req := httptest.NewRequest("GET", "/v1/quota", nil)
 		req.Header.Set("Authorization", "Bearer private-key")
@@ -80,49 +81,29 @@ func TestQuotaCachedAccounts(t *testing.T) {
 		if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "application/json" || w.Header().Get("Cache-Control") != "no-store" {
 			t.Fatalf("status = %d, headers = %v", w.Code, w.Header())
 		}
-		body := w.Body.String()
-		for _, forbidden := range []string{"private", "example.com", "providerInstanceId", "token-", "refresh-"} {
-			if strings.Contains(body, forbidden) {
-				t.Fatalf("unexpected %q in %s", forbidden, body)
-			}
-		}
-		var response quotaResponse
-		decoder := json.NewDecoder(w.Body)
-		decoder.DisallowUnknownFields()
-		if err := decoder.Decode(&response); err != nil {
+		expected := fmt.Sprintf(`{"version":1,"accounts":[
+			{"id":"9e5f715eec66390609cce1cb110ab12d","label":"Account 9e5f715e","windows":[]},
+			{"id":"bc50d1cd1980a408e543fc11801e02fb","label":"Account bc50d1cd","windows":[
+				{"id":"five_hour","kind":"session","label":"5 hours","usedPercent":0,"resetsAt":"2099-01-02T03:04:05.123456Z"},
+				{"id":"seven_day","kind":"weekly","label":"Weekly","usedPercent":%g},
+				{"id":"seven_day_fable","kind":"weekly","label":"Fable weekly","usedPercent":100,"resetsAt":"2099-01-02T04:04:05.123456Z"}
+			]}
+		]}`, weekly)
+		var got, want any
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
 			t.Fatal(err)
 		}
-		if response.Version != 1 || len(response.Accounts) != 2 || !strings.Contains(body, `"usedPercent":0`) || strings.Count(body, `"resetsAt"`) != 2 {
-			t.Fatalf("invalid quota response = %s", body)
+		if err := json.Unmarshal([]byte(expected), &want); err != nil {
+			t.Fatal(err)
 		}
-		a, b := response.Accounts[0], response.Accounts[1]
-		if a.ID == "" || b.ID == "" || a.ID == b.ID || a.Label == "" || b.Label == "" || a.Label == b.Label {
-			t.Fatalf("indistinguishable accounts = %s", body)
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("quota response = %s, want %s", w.Body, expected)
 		}
-		if len(a.Windows) == 0 {
-			return b, a
-		}
-		return a, b
 	}
-	measured, empty := fetch()
-	if empty.Windows == nil || len(empty.Windows) != 0 {
-		t.Fatalf("unknown or expired windows = %#v", empty.Windows)
-	}
-	want := []quotaWindow{
-		{ID: "five_hour", Kind: "session", Label: "5 hours", UsedPercent: 0, ResetsAt: reset.UTC()},
-		{ID: "seven_day", Kind: "weekly", Label: "Weekly", UsedPercent: 32.75},
-		{ID: "seven_day_fable", Kind: "weekly", Label: "Fable weekly", UsedPercent: 100, ResetsAt: reset.Add(time.Hour).UTC()},
-	}
-	if !slices.Equal(measured.Windows, want) {
-		t.Fatalf("windows = %+v, want %+v", measured.Windows, want)
-	}
+	check(32.75)
 	first.AccessToken = "rotated"
 	first.secondary.usedPercent = 64
-	updated, _ := fetch()
-	want[1].UsedPercent = 64
-	if updated.ID != measured.ID || updated.Label != measured.Label || !slices.Equal(updated.Windows, want) {
-		t.Fatalf("updated account = %+v", updated)
-	}
+	check(64)
 }
 
 func TestQuotaInvalidReadings(t *testing.T) {
