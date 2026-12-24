@@ -16,7 +16,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/supabitapp/codex-balancer/internal/logrotate"
+	"github.com/supabitapp/claude-balancer/internal/logrotate"
 )
 
 const serverHelp = `Serve the balancing proxy.
