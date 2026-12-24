@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"time"
 
-	statepkg "github.com/supabitapp/claude-balancer/internal/state"
+	statepkg "github.com/supabitapp/claude-balancer/internal/claude/state"
 )
 
 const stateApplicationID = statepkg.ApplicationID

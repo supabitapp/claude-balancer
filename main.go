@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/supabitapp/claude-balancer/internal/app"
+	"github.com/supabitapp/claude-balancer/internal/claude/app"
 )
 
 func main() {
