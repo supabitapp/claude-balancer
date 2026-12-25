@@ -51,9 +51,10 @@ variable if the database contains no key records.
 Flags:
 `
 
-// Serve runs the server command. Without a front it listens on -addr itself.
-// With one, the caller owns the socket and the terminal, so pass -no-tui.
-func Serve(args []string, serving front.Server) (resultErr error) {
+// Serve runs the server command. Without a listener it listens on -addr
+// itself. With one, the caller owns the socket and the terminal, so the
+// dashboard stays off and logs go to stderr.
+func Serve(args []string, listener front.Server) (resultErr error) {
 	fs := flag.NewFlagSet("server", flag.ContinueOnError)
 	fs.Usage = func() {
 		fmt.Fprint(os.Stderr, serverHelp)
@@ -71,6 +72,9 @@ func Serve(args []string, serving front.Server) (resultErr error) {
 	poll := fs.Duration("poll", 10*time.Minute, "how often to refresh account limits; 0 disables polling and automatic reset redemption")
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	if listener != nil {
+		*plain = true
 	}
 	store, err := openStateStore(*path)
 	if err != nil {
@@ -100,6 +104,7 @@ func Serve(args []string, serving front.Server) (resultErr error) {
 	if err != nil {
 		return err
 	}
+	log = log.With("side", "codex")
 	if logFile != nil {
 		defer logFile.Close()
 	}
@@ -175,13 +180,13 @@ func Serve(args []string, serving front.Server) (resultErr error) {
 		stats.note("account watch failed", "", err.Error())
 	})
 
-	if serving == nil {
-		listener, err := front.Listen(*addr)
+	if listener == nil {
+		own, err := front.Listen(*addr)
 		if err != nil {
 			return err
 		}
-		defer listener.Close()
-		serving = listener
+		defer own.Close()
+		listener = own
 	}
 	shutdownDone := make(chan struct{})
 	var shutdownErr error
@@ -189,7 +194,7 @@ func Serve(args []string, serving front.Server) (resultErr error) {
 	startShutdown := func() {
 		shutdownOnce.Do(func() {
 			go func() {
-				shutdownErr = drainServer(serving, srv, cancel)
+				shutdownErr = drainServer(listener, srv, cancel)
 				close(shutdownDone)
 			}()
 		})
@@ -205,29 +210,29 @@ func Serve(args []string, serving front.Server) (resultErr error) {
 	go srv.watchModels(ctx)
 	go srv.watchPriceCatalog(ctx)
 
-	served := make(chan error, 1)
+	serving := make(chan error, 1)
 	go func() {
-		err := serving.Serve(srv.routes())
+		err := listener.Serve(srv.routes())
 		if errors.Is(err, http.ErrServerClosed) {
 			err = nil
 		}
-		served <- err
+		serving <- err
 	}()
-	log.Info("listening", "addr", serving.Addr(), "accounts", pool.count(), "upstream", *upstream, "log_file", *logPath)
+	log.Info("listening", "addr", listener.Addr(), "accounts", pool.count(), "upstream", *upstream, "log_file", *logPath)
 
 	if !*plain {
-		board := dashboard{pool: pool, stats: stats, server: srv, countries: &srv.countries, addr: serving.Addr()}
+		board := dashboard{pool: pool, stats: stats, server: srv, countries: &srv.countries, addr: listener.Addr()}
 		if _, err := tea.NewProgram(board, tea.WithContext(signalCtx)).Run(); err != nil &&
 			!errors.Is(err, context.Canceled) {
 			return err
 		}
 		startShutdown()
-		err := <-served
+		err := <-serving
 		<-shutdownDone
 		return errors.Join(err, shutdownErr)
 	}
 
-	err = <-served
+	err = <-serving
 	if signalCtx.Err() != nil {
 		<-shutdownDone
 		err = errors.Join(err, shutdownErr)
@@ -235,11 +240,11 @@ func Serve(args []string, serving front.Server) (resultErr error) {
 	return err
 }
 
-func drainServer(httpServer interface{ Shutdown(context.Context) error }, srv *server, cancel context.CancelFunc) error {
+func drainServer(listener interface{ Shutdown(context.Context) error }, srv *server, cancel context.CancelFunc) error {
 	shutdown, stop := context.WithTimeout(context.Background(), 10*time.Second)
 	defer stop()
 	srv.admission.beginDrain()
-	httpServer.Shutdown(shutdown)
+	listener.Shutdown(shutdown)
 	srv.admission.wait(shutdown)
 	return srv.stopRefreshes(cancel)
 }

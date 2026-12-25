@@ -13,23 +13,28 @@ func named(name string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, name) })
 }
 
-func get(t *testing.T, address, host string) (int, string) {
-	t.Helper()
+func fetch(address, host string) (int, string, error) {
 	request, err := http.NewRequest(http.MethodGet, "http://"+address+"/", nil)
 	if err != nil {
-		t.Fatal(err)
+		return 0, "", err
 	}
 	request.Host = host
 	response, err := http.DefaultClient.Do(request)
 	if err != nil {
-		t.Fatal(err)
+		return 0, "", err
 	}
 	defer response.Body.Close()
 	body, err := io.ReadAll(response.Body)
+	return response.StatusCode, string(body), err
+}
+
+func get(t *testing.T, address, host string) (int, string) {
+	t.Helper()
+	status, body, err := fetch(address, host)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return response.StatusCode, string(body)
+	return status, body
 }
 
 func serve(server Server, handler http.Handler) <-chan error {
@@ -132,7 +137,10 @@ func TestSharedHoldsRequestsUntilEveryMountServes(t *testing.T) {
 
 	answered := make(chan string, 1)
 	go func() {
-		_, body := get(t, claude.Addr(), "claude.example")
+		_, body, err := fetch(claude.Addr(), "claude.example")
+		if err != nil {
+			body = err.Error()
+		}
 		answered <- body
 	}()
 	select {

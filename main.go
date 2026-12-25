@@ -91,9 +91,15 @@ func serverCmd(args []string) error {
 	fs.Bool("otel", false, "export OpenTelemetry traces using OTLP HTTP environment settings")
 	fs.Bool("no-auth", false, "serve without a bearer key; any local process can spend your quota")
 	fs.Duration("poll", 10*time.Minute, "how often to refresh account limits; 0 turns it off")
-	hosts := map[string]*string{}
-	for _, p := range providers {
-		hosts[p.name] = fs.String(p.name+"-host", "", "comma-separated hostnames the "+p.name+" side answers")
+	type side struct {
+		provider
+		hosts *string
+		args  []string
+		mount front.Server
+	}
+	sides := make([]side, len(providers))
+	for i, p := range providers {
+		sides[i] = side{provider: p, hosts: fs.String(p.name+"-host", "", "comma-separated hostnames the "+p.name+" side answers")}
 		fs.String(p.name+"-state", "", p.name+" state database")
 		fs.String(p.name+"-log-file", "", p.name+" log file; empty disables file logging")
 		fs.String(p.name+"-upstream", "", p.name+" upstream base URL")
@@ -102,19 +108,20 @@ func serverCmd(args []string) error {
 		return err
 	}
 
-	serverArgs := map[string][]string{}
 	fs.Visit(func(f *flag.Flag) {
-		if f.Name == "addr" || strings.HasSuffix(f.Name, "-host") {
+		if f.Name == "addr" {
 			return
 		}
-		for _, p := range providers {
-			if own, ok := strings.CutPrefix(f.Name, p.name+"-"); ok {
-				serverArgs[p.name] = append(serverArgs[p.name], "-"+own+"="+f.Value.String())
+		for i := range sides {
+			if own, scoped := strings.CutPrefix(f.Name, sides[i].name+"-"); scoped {
+				if own != "host" {
+					sides[i].args = append(sides[i].args, "-"+own+"="+f.Value.String())
+				}
 				return
 			}
 		}
-		for _, p := range providers {
-			serverArgs[p.name] = append(serverArgs[p.name], "-"+f.Name+"="+f.Value.String())
+		for i := range sides {
+			sides[i].args = append(sides[i].args, "-"+f.Name+"="+f.Value.String())
 		}
 	})
 
@@ -123,29 +130,28 @@ func serverCmd(args []string) error {
 		return err
 	}
 	defer shared.Close()
-	mounts := map[string]front.Server{}
-	for _, p := range providers {
-		mount, err := shared.Mount(strings.Split(*hosts[p.name], ",")...)
+	for i := range sides {
+		mount, err := shared.Mount(strings.Split(*sides[i].hosts, ",")...)
 		if err != nil {
-			return fmt.Errorf("%s: %w", p.name, err)
+			return fmt.Errorf("%s: %w", sides[i].name, err)
 		}
-		mounts[p.name] = mount
+		sides[i].mount = mount
 	}
 
-	results := make(chan error, len(providers))
-	for _, p := range providers {
+	results := make(chan error, len(sides))
+	for _, s := range sides {
 		go func() {
-			err := p.serve(append([]string{"-no-tui"}, serverArgs[p.name]...), mounts[p.name])
+			err := s.serve(s.args, s.mount)
 			if err != nil {
-				err = fmt.Errorf("%s: %w", p.name, err)
+				err = fmt.Errorf("%s: %w", s.name, err)
 			}
 			results <- err
 		}()
 	}
-	var failures []error
-	for range providers {
-		failures = append(failures, <-results)
-		shared.Close()
+	failure := <-results
+	shared.Close()
+	for range sides[1:] {
+		failure = errors.Join(failure, <-results)
 	}
-	return errors.Join(failures...)
+	return failure
 }

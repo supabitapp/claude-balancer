@@ -69,7 +69,7 @@ set.
 | Flag | Default | Usage |
 | --- | --- | --- |
 | `-addr` | `127.0.0.1:8317` | Address to listen on. A socket passed by systemd takes precedence. |
-| `-claude-host`, `-codex-host` | none | Comma-separated hostnames the side answers. Ports and letter case are ignored. |
+| `-claude-host`, `-codex-host` | none | Comma-separated hostnames the side answers, without ports. A request matches on any port and in any letter case. |
 | `-claude-state`, `-codex-state` | `~/.claude-balancer/state.db`, `~/.codex-balancer/state.db` | The side's state database. |
 | `-claude-log-file`, `-codex-log-file` | `server.log` in the side's default state directory | The side's log file. An empty value disables file logging. |
 | `-claude-upstream`, `-codex-upstream` | `https://api.anthropic.com`, `https://chatgpt.com/backend-api/codex` | The side's upstream base URL. |
@@ -107,11 +107,14 @@ service when the revision changed, and fails unless `/stats` answers within
 arrive during a restart wait for the new process.
 
 `balancer.service` reads host flags from `~/.config/balancer/env`, which stays
-out of the repository:
+out of the repository. The service does not start without this file.
 
 ```sh
 BALANCER_SERVER_FLAGS=-claude-host claude.example.com
 ```
+
+Leave one side without hosts on the deployment host. The deploy script checks
+`/stats` on `127.0.0.1:8000`, which only that side answers.
 
 Do not commit API keys, OAuth tokens, SSH keys, deployment hosts or database
 backups.

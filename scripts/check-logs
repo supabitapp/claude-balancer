@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 
 FIELDS = (
-    "time", "level", "msg", "stage", "request_id", "trace_id", "span_id",
+    "time", "level", "msg", "side", "stage", "request_id", "trace_id", "span_id",
     "http.request.method", "http.route", "http_status", "upstream_status",
     "mapped_status", "failure_status", "outcome", "error_code", "error_type",
     "error_class", "phase", "close_status", "close_reason_present", "socket_id",

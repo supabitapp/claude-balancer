@@ -13,8 +13,9 @@ import (
 	"time"
 )
 
-// Server carries a balancer's HTTP traffic. Serve and Shutdown behave like
-// the http.Server methods of the same name.
+// Server carries a balancer's HTTP traffic. Serve blocks until the socket
+// stops serving and Shutdown drains it, like the http.Server methods of the
+// same name. On a shared socket both act on every balancer mounted there.
 type Server interface {
 	Addr() string
 	Serve(http.Handler) error
@@ -34,7 +35,7 @@ func Listen(address string) (*Listener, error) {
 		return nil, err
 	}
 	return &Listener{
-		server:   http.Server{Addr: address, ReadHeaderTimeout: 30 * time.Second},
+		server:   http.Server{ReadHeaderTimeout: 30 * time.Second},
 		listener: listener,
 	}, nil
 }
@@ -50,21 +51,22 @@ func (l *Listener) Shutdown(ctx context.Context) error { return l.server.Shutdow
 
 func (l *Listener) Close() error { return l.listener.Close() }
 
+const everyOtherHost = ""
+
 // Shared serves several balancers on one socket and picks one for each
-// request by its Host header. Requests start flowing once every mount serves.
+// request by its Host header. Requests start flowing once every mount serves,
+// so the host table is complete before the first request reads it.
 type Shared struct {
 	listener *Listener
 	mu       sync.Mutex
 	byHost   map[string]http.Handler
-	fallback http.Handler
-	open     bool
 	waiting  int
 	stopped  chan struct{}
 	stop     sync.Once
 	err      error
 }
 
-// ListenShared is Listen for a socket that several balancers share.
+// ListenShared is Listen for a socket that balancers share through Mount.
 func ListenShared(address string) (*Shared, error) {
 	listener, err := Listen(address)
 	if err != nil {
@@ -80,21 +82,21 @@ func (s *Shared) Mount(hosts ...string) (Server, error) {
 	defer s.mu.Unlock()
 	m := &mount{shared: s}
 	for _, host := range hosts {
-		host = strings.ToLower(strings.TrimSpace(host))
-		if host == "" {
-			continue
+		if host = strings.ToLower(strings.TrimSpace(host)); host != "" {
+			m.hosts = append(m.hosts, host)
 		}
+	}
+	if len(m.hosts) == 0 {
+		m.hosts = []string{everyOtherHost}
+	}
+	for _, host := range m.hosts {
 		if _, taken := s.byHost[host]; taken {
+			if host == everyOtherHost {
+				return nil, errors.New("only one balancer can serve without hosts")
+			}
 			return nil, fmt.Errorf("host %q is mounted twice", host)
 		}
 		s.byHost[host] = nil
-		m.hosts = append(m.hosts, host)
-	}
-	if len(m.hosts) == 0 {
-		if s.open {
-			return nil, errors.New("only one balancer can serve without hosts")
-		}
-		s.open = true
 	}
 	s.waiting++
 	return m, nil
@@ -114,14 +116,14 @@ func (s *Shared) finish(err error) {
 	})
 }
 
-func (s *Shared) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+func (s *Shared) route(w http.ResponseWriter, r *http.Request) {
 	host := r.Host
 	if name, _, err := net.SplitHostPort(host); err == nil {
 		host = name
 	}
 	handler := s.byHost[strings.ToLower(host)]
 	if handler == nil {
-		handler = s.fallback
+		handler = s.byHost[everyOtherHost]
 	}
 	if handler == nil {
 		http.Error(w, "no balancer serves this host", http.StatusMisdirectedRequest)
@@ -143,14 +145,11 @@ func (m *mount) Serve(handler http.Handler) error {
 	for _, host := range m.hosts {
 		s.byHost[host] = handler
 	}
-	if len(m.hosts) == 0 {
-		s.fallback = handler
-	}
 	s.waiting--
 	ready := s.waiting == 0
 	s.mu.Unlock()
 	if ready {
-		go func() { s.finish(s.listener.Serve(s)) }()
+		go func() { s.finish(s.listener.Serve(http.HandlerFunc(s.route))) }()
 	}
 	<-s.stopped
 	return s.err
