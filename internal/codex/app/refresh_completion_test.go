@@ -157,7 +157,7 @@ func TestRefreshCompletionShutdownJoinsBeforeStorageClose(t *testing.T) {
 	if err := srv.admission.wait(grace); err != nil {
 		t.Fatal(err)
 	}
-	// This is the completion-join API used by both drainServer and serverCmd's
+	// This is the completion-join API used by both drainServer and Serve's
 	// deferred cleanup. Done() synchronizes entry into its actual wait select.
 	waiting := &refreshWaitContext{Context: grace, joined: make(chan struct{})}
 	closed := make(chan struct{})

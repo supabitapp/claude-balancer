@@ -31,7 +31,7 @@ func Run(args []string) error {
 	}
 	switch args[0] {
 	case "server":
-		return serverCmd(args[1:], nil)
+		return Serve(args[1:], nil)
 	case "accounts":
 		return accountsCmd(args[1:])
 	case "admin":

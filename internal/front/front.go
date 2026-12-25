@@ -57,7 +57,7 @@ type Shared struct {
 	mu       sync.Mutex
 	byHost   map[string]http.Handler
 	fallback http.Handler
-	mounts   []*mount
+	open     bool
 	waiting  int
 	stopped  chan struct{}
 	stop     sync.Once
@@ -91,13 +91,11 @@ func (s *Shared) Mount(hosts ...string) (Server, error) {
 		m.hosts = append(m.hosts, host)
 	}
 	if len(m.hosts) == 0 {
-		for _, other := range s.mounts {
-			if len(other.hosts) == 0 {
-				return nil, errors.New("only one balancer can serve without hosts")
-			}
+		if s.open {
+			return nil, errors.New("only one balancer can serve without hosts")
 		}
+		s.open = true
 	}
-	s.mounts = append(s.mounts, m)
 	s.waiting++
 	return m, nil
 }

@@ -101,9 +101,6 @@ func serverCmd(args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	if fs.NArg() > 0 {
-		return fmt.Errorf("unexpected argument %q", fs.Arg(0))
-	}
 
 	serverArgs := map[string][]string{}
 	fs.Visit(func(f *flag.Flag) {

@@ -51,13 +51,9 @@ variable if the database contains no key records.
 Flags:
 `
 
-// Serve runs the server command on a front the caller owns. It always
-// needs -no-tui, because the caller owns the terminal as well.
-func Serve(args []string, shared front.Server) error {
-	return serverCmd(args, shared)
-}
-
-func serverCmd(args []string, serving front.Server) (resultErr error) {
+// Serve runs the server command. Without a front it listens on -addr itself.
+// With one, the caller owns the socket and the terminal, so pass -no-tui.
+func Serve(args []string, serving front.Server) (resultErr error) {
 	fs := flag.NewFlagSet("server", flag.ContinueOnError)
 	fs.Usage = func() {
 		fmt.Fprint(os.Stderr, serverHelp)
