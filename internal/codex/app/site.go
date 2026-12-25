@@ -13,10 +13,34 @@ var site front.Place
 func sitePath(path string) string { return site.Path + path }
 
 func siteID(id string) string {
-	if site.Path == "" {
+	if site.Name == "" {
 		return id
 	}
-	return site.Path[1:] + "-" + id
+	return site.Name + "-" + id
+}
+
+func (s *server) SignIn(w http.ResponseWriter, r *http.Request, password []byte) {
+	hash, err := s.pool.store.raw.AdminPasswordHash()
+	if err != nil || hash == "" || !verifyAdminPassword(hash, password) {
+		return
+	}
+	if err := s.endAdminSession(adminCookieValue(r, false)); err != nil {
+		s.log.Error("peer sign-in failed", "error", err)
+		return
+	}
+	token, session, err := s.newAdminSession(hash, time.Now())
+	if err != nil {
+		s.log.Error("peer sign-in failed", "error", err)
+		return
+	}
+	setAdminSessionCookie(w, r, token, session.expires)
+}
+
+func (s *server) SignOut(w http.ResponseWriter, r *http.Request) {
+	clearAdminCookie(w, r, false)
+	if err := s.endAdminSession(adminCookieValue(r, false)); err != nil {
+		s.log.Error("peer sign-out failed", "error", err)
+	}
 }
 
 func (s *server) dashboardEmbed(w http.ResponseWriter, _ *http.Request) {

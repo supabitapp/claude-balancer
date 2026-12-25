@@ -124,7 +124,9 @@ func adminCookie(r *http.Request, login bool) *http.Cookie {
 	if local {
 		name = "cb-admin-local"
 	}
-	name += strings.ReplaceAll(site.Path, "/", "-")
+	if site.Name != "" {
+		name += "-" + site.Name
+	}
 	if login {
 		name += "-login"
 	}
@@ -277,6 +279,7 @@ func (s *server) adminLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	setAdminSessionCookie(w, r, token, session.expires)
 	clearAdminCookie(w, r, true)
+	site.SignIn(w, r, []byte(r.PostForm.Get("password")))
 	http.Redirect(w, r, sitePath("/admin"), http.StatusSeeOther)
 }
 
@@ -286,6 +289,7 @@ func (s *server) adminLogout(w http.ResponseWriter, r *http.Request, _ adminSess
 		s.adminError(w, r, err)
 		return
 	}
+	site.SignOut(w, r)
 	http.Redirect(w, r, sitePath("/admin/login"), http.StatusSeeOther)
 }
 

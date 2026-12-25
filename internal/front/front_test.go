@@ -50,11 +50,11 @@ func TestSharedRoutesEachRequestByHost(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer shared.Close()
-	claude, err := shared.Mount("Claude", "claude.example", " Other.Example ")
+	claude, err := shared.Mount("claude", "claude.example", " Other.Example ")
 	if err != nil {
 		t.Fatal(err)
 	}
-	codex, err := shared.Mount("Codex", "")
+	codex, err := shared.Mount("codex", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +90,7 @@ func TestSharedRefusesUnclaimedHostWithoutFallback(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer shared.Close()
-	claude, err := shared.Mount("Claude", "claude.example")
+	claude, err := shared.Mount("claude", "claude.example")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,19 +106,19 @@ func TestSharedRejectsAmbiguousMounts(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer shared.Close()
-	if _, err := shared.Mount("Claude", "a.example"); err != nil {
+	if _, err := shared.Mount("claude", "a.example"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := shared.Mount("Codex", "A.example"); err == nil {
+	if _, err := shared.Mount("codex", "A.example"); err == nil {
 		t.Fatal("one host was mounted twice")
 	}
 	if _, err := shared.Mount("claude", "b.example"); err == nil {
-		t.Fatal("one path was mounted twice")
+		t.Fatal("one name was mounted twice")
 	}
-	if _, err := shared.Mount("Codex"); err != nil {
+	if _, err := shared.Mount("codex"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := shared.Mount("Other", ""); err == nil {
+	if _, err := shared.Mount("other", ""); err == nil {
 		t.Fatal("two balancers were mounted without hosts")
 	}
 }
@@ -129,11 +129,11 @@ func TestSharedRoutesAMountPathOnEveryHost(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer shared.Close()
-	claude, err := shared.Mount("Claude", "claude.example")
+	claude, err := shared.Mount("claude", "claude.example")
 	if err != nil {
 		t.Fatal(err)
 	}
-	codex, err := shared.Mount("Codex")
+	codex, err := shared.Mount("codex")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,10 +144,12 @@ func TestSharedRoutesAMountPathOnEveryHost(t *testing.T) {
 	serve(codex, seen("codex"))
 
 	for _, test := range []struct{ host, path, want string }{
-		{"claude.example", "/codex/admin", "codex /admin"},
-		{"codex.example", "/claude/admin/login", "claude /admin/login"},
-		{"codex.example", "/claude", "claude /"},
-		{"claude.example", "/codexes", "claude /codexes"},
+		{"claude.example", "/side/codex/admin", "codex /admin"},
+		{"codex.example", "/side/claude/admin/login", "claude /admin/login"},
+		{"codex.example", "/side/claude/", "claude /"},
+		{"claude.example", "/side/codexes", "claude /side/codexes"},
+		{"claude.example", "/codex/responses", "claude /codex/responses"},
+		{"codex.example", "/codex/responses", "codex /codex/responses"},
 		{"codex.example", "/v1/models", "codex /v1/models"},
 	} {
 		_, body, err := fetch(claude.Addr()+test.path, test.host)
@@ -158,10 +160,50 @@ func TestSharedRoutesAMountPathOnEveryHost(t *testing.T) {
 			t.Errorf("%s%s reached %q, want %q", test.host, test.path, body, test.want)
 		}
 	}
+}
 
-	want := Place{Name: "Claude", Path: "/claude", Peers: []Peer{{Name: "Codex", Path: "/codex"}}}
-	if got := claude.Place(); !reflect.DeepEqual(got, want) {
-		t.Errorf("Claude sits at %+v, want %+v", got, want)
+type signs struct {
+	in  []string
+	out int
+}
+
+func (s *signs) SignIn(_ http.ResponseWriter, _ *http.Request, password []byte) {
+	s.in = append(s.in, string(password))
+}
+
+func (s *signs) SignOut(http.ResponseWriter, *http.Request) { s.out++ }
+
+func TestPlaceSignsEveryPeerInAndOut(t *testing.T) {
+	shared, err := ListenShared("127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer shared.Close()
+	claude, err := shared.Mount("claude", "claude.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	codex, err := shared.Mount("codex")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var claudeSigns, codexSigns signs
+	place := claude.Join(&claudeSigns)
+	codex.Join(&codexSigns)
+
+	if place.Name != "claude" || place.Path != "/side/claude" || len(place.Peers) != 1 || place.Peers[0].Path != "/side/codex" {
+		t.Fatalf("Claude sits at %+v", place)
+	}
+	place.SignIn(nil, nil, []byte("secret"))
+	place.SignOut(nil, nil)
+	if !reflect.DeepEqual(codexSigns, signs{in: []string{"secret"}, out: 1}) {
+		t.Errorf("Codex saw %+v", codexSigns)
+	}
+	if !reflect.DeepEqual(claudeSigns, signs{}) {
+		t.Errorf("Claude signed itself: %+v", claudeSigns)
+	}
+	if alone := (Place{}); len(alone.Peers) != 0 {
+		t.Fatal("a balancer alone has peers")
 	}
 }
 
@@ -171,11 +213,11 @@ func TestSharedHoldsRequestsUntilEveryMountServes(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer shared.Close()
-	claude, err := shared.Mount("Claude", "claude.example")
+	claude, err := shared.Mount("claude", "claude.example")
 	if err != nil {
 		t.Fatal(err)
 	}
-	codex, err := shared.Mount("Codex")
+	codex, err := shared.Mount("codex")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -205,11 +247,11 @@ func TestSharedCloseReleasesMountsThatNeverServed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	claude, err := shared.Mount("Claude", "claude.example")
+	claude, err := shared.Mount("claude", "claude.example")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := shared.Mount("Codex"); err != nil {
+	if _, err := shared.Mount("codex"); err != nil {
 		t.Fatal(err)
 	}
 	done := serve(claude, named("claude"))

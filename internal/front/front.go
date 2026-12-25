@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"net"
 	"net/http"
-	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -21,21 +20,48 @@ type Server interface {
 	Addr() string
 	Serve(http.Handler) error
 	Shutdown(context.Context) error
-	Place() Place
+	// Join tells a balancer its place and gives its peers its admin.
+	Join(Admin) Place
 }
 
-// Place is where a balancer sits on its socket.
+// Admin opens and closes a balancer's admin session for a browser that just
+// did the same on a peer, so one sign-in covers every balancer on a socket.
+type Admin interface {
+	// SignIn sets a session cookie on w when password is this balancer's.
+	SignIn(w http.ResponseWriter, r *http.Request, password []byte)
+	// SignOut ends the session r carries and clears its cookie on w.
+	SignOut(w http.ResponseWriter, r *http.Request)
+}
+
+// Place is where a balancer sits on its socket. The zero Place is a balancer
+// with a socket to itself.
 type Place struct {
-	// Name labels the balancer on a page it shares with its peers.
+	// Name tells the balancer's cookies and element ids from its peers'.
 	Name string
-	// Path reaches the balancer on every host of a shared socket. It is empty
-	// for a balancer that has the socket to itself.
+	// Path reaches the balancer on every host of the socket.
 	Path  string
 	Peers []Peer
 }
 
 // Peer is another balancer on the same socket.
-type Peer struct{ Name, Path string }
+type Peer struct {
+	Path  string
+	mount *mount
+}
+
+// SignIn opens an admin session on every peer that shares password.
+func (p Place) SignIn(w http.ResponseWriter, r *http.Request, password []byte) {
+	for _, peer := range p.Peers {
+		peer.mount.joined().SignIn(w, r, password)
+	}
+}
+
+// SignOut closes the admin session r carries on every peer.
+func (p Place) SignOut(w http.ResponseWriter, r *http.Request) {
+	for _, peer := range p.Peers {
+		peer.mount.joined().SignOut(w, r)
+	}
+}
 
 // Listener serves one handler on its own socket.
 type Listener struct {
@@ -64,16 +90,16 @@ func (l *Listener) Serve(handler http.Handler) error {
 
 func (l *Listener) Shutdown(ctx context.Context) error { return l.server.Shutdown(ctx) }
 
-func (l *Listener) Place() Place { return Place{} }
+func (l *Listener) Join(Admin) Place { return Place{} }
 
 func (l *Listener) Close() error { return l.listener.Close() }
 
 const everyOtherHost = ""
 
-// Shared serves several balancers on one socket. A request whose path starts
-// with a mount's path goes to that mount, and any other request goes to the
-// mount that owns its Host header. Requests start flowing once every mount
-// serves, so the mounts are complete before the first request reads them.
+// Shared serves several balancers on one socket. A request under a mount's
+// path goes to that mount, and any other request goes to the mount that owns
+// its Host header. Requests start flowing once every mount serves, so the
+// mounts are complete before the first request reads them.
 type Shared struct {
 	listener *Listener
 	mu       sync.Mutex
@@ -94,15 +120,15 @@ func ListenShared(address string) (*Shared, error) {
 	return &Shared{listener: listener, byHost: map[string]*mount{}, stopped: make(chan struct{})}, nil
 }
 
-// Mount reserves a path and hosts for one balancer. The path is the name in
-// lower case. A mount without hosts answers every request no other mount
-// claims. Create every mount before any of them serves.
+// Mount reserves the path /side/name and hosts for one balancer. A mount
+// without hosts answers every request no other mount claims. Create every
+// mount before any of them serves.
 func (s *Shared) Mount(name string, hosts ...string) (Server, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	m := &mount{shared: s, name: name, path: "/" + strings.ToLower(name)}
+	m := &mount{shared: s, name: name, path: "/side/" + name}
 	for _, other := range s.mounts {
-		if other.path == m.path {
+		if other.name == name {
 			return nil, fmt.Errorf("%q is mounted twice", name)
 		}
 	}
@@ -145,29 +171,14 @@ func (s *Shared) finish(err error) {
 }
 
 func (s *Shared) route(w http.ResponseWriter, r *http.Request) {
-	m, path := s.target(r)
-	if m == nil {
-		http.Error(w, "no balancer serves this host", http.StatusMisdirectedRequest)
-		return
-	}
-	if path != r.URL.Path {
-		inner := *r
-		inner.URL = new(url.URL)
-		*inner.URL = *r.URL
-		inner.URL.Path, inner.URL.RawPath = path, ""
-		r = &inner
-	}
-	if r.Method == http.MethodPost && (path == signInPath || path == signOutPath) {
-		s.signEverywhere(w, r, m)
-		return
-	}
-	m.handler.ServeHTTP(w, r)
-}
-
-func (s *Shared) target(r *http.Request) (*mount, string) {
 	for _, m := range s.mounts {
-		if rest, under := strings.CutPrefix(r.URL.Path, m.path); under && (rest == "" || rest[0] == '/') {
-			return m, "/" + strings.TrimPrefix(rest, "/")
+		if r.URL.Path == m.path {
+			http.Redirect(w, r, m.path+"/", http.StatusPermanentRedirect)
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, m.path+"/") {
+			m.underPath.ServeHTTP(w, r)
+			return
 		}
 	}
 	host := r.Host
@@ -178,28 +189,41 @@ func (s *Shared) target(r *http.Request) (*mount, string) {
 	if m == nil {
 		m = s.byHost[everyOtherHost]
 	}
-	return m, r.URL.Path
+	if m == nil {
+		http.Error(w, "no balancer serves this host", http.StatusMisdirectedRequest)
+		return
+	}
+	m.handler.ServeHTTP(w, r)
 }
 
 type mount struct {
-	shared  *Shared
-	name    string
-	path    string
-	hosts   []string
-	handler http.Handler
+	shared    *Shared
+	name      string
+	path      string
+	hosts     []string
+	admin     Admin
+	handler   http.Handler
+	underPath http.Handler
 }
 
-func (m *mount) Place() Place {
+func (m *mount) Join(admin Admin) Place {
 	s := m.shared
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	m.admin = admin
 	place := Place{Name: m.name, Path: m.path}
 	for _, other := range s.mounts {
 		if other != m {
-			place.Peers = append(place.Peers, Peer{Name: other.name, Path: other.path})
+			place.Peers = append(place.Peers, Peer{Path: other.path, mount: other})
 		}
 	}
 	return place
+}
+
+func (m *mount) joined() Admin {
+	m.shared.mu.Lock()
+	defer m.shared.mu.Unlock()
+	return m.admin
 }
 
 func (m *mount) Addr() string { return m.shared.listener.Addr() }
@@ -207,7 +231,7 @@ func (m *mount) Addr() string { return m.shared.listener.Addr() }
 func (m *mount) Serve(handler http.Handler) error {
 	s := m.shared
 	s.mu.Lock()
-	m.handler = handler
+	m.handler, m.underPath = handler, http.StripPrefix(m.path, handler)
 	s.waiting--
 	ready := s.waiting == 0
 	s.mu.Unlock()

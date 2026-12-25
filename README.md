@@ -57,18 +57,18 @@ request, so in the example Codex answers `127.0.0.1:8317`. With hosts on both
 sides, any other host gets `421 Misdirected Request`. Leaving both sides
 without hosts is an error.
 
-A path that starts with `/claude` or `/codex` reaches that side on every host,
-whatever the `Host` header says:
+A path under `/side/claude/` or `/side/codex/` reaches that side on every host
+a side answers, whatever the `Host` header says:
 
 ```sh
-curl http://127.0.0.1:8317/claude/stats
-curl http://127.0.0.1:8317/codex/stats
+curl http://127.0.0.1:8317/side/claude/stats
+curl http://127.0.0.1:8317/side/codex/stats
 ```
 
 ### Dashboard and admin
 
-`/dashboard` and `/admin` show both sides on one page, on every host. The side
-that owns the host comes first. `/claude/admin` and `/codex/admin` are the same
+`/dashboard` and `/admin` show both sides on one page. The side that owns the
+host comes first. `/side/claude/admin` and `/side/codex/admin` are the same
 page with that side first.
 
 One sign-in opens both sides when they share an admin password, and one
@@ -80,7 +80,7 @@ balancer codex admin password
 ```
 
 A side with a different password shows as locked on the page, with a link to
-its own sign-in.
+its own sign-in. A side with no password shows a notice without a link.
 
 The server starts answering once both sides are ready. It exits if either side
 fails to start, for example when a side has no API key and `-no-auth` is not

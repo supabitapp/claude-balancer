@@ -37,7 +37,7 @@
 {{define "peers"}}{{range site.Peers}}
 <div class="peer" hx-get="{{.Path}}{{if $.Admin}}/admin/embed{{else}}/dashboard/embed{{end}}" hx-trigger="load"></div>{{end}}{{end}}
 
-{{define "dashboard"}}<main id="{{id "dashboard"}}"{{if .Admin}} hx-target="#admin-notice" hx-swap="innerHTML" hx-disabled-elt="find button"{{end}}>{{if site.Peers}}<h1 class="side">{{site.Name}}</h1>{{end}}
+{{define "dashboard"}}<main id="{{id "dashboard"}}"{{if .Admin}} hx-target="#admin-notice" hx-swap="innerHTML" hx-disabled-elt="find button"{{end}}>{{if site.Peers}}<h1 class="side">Claude{{if .Admin}} <a href="{{path "/accounts"}}">Add account</a>{{end}}</h1>{{end}}
 <section>
 <h2>Overview <span id="{{id "stream-status"}}" data-state="connecting" aria-live="polite">connecting</span></h2>
 <dl id="{{id "overview"}}" class="overview">{{template "overview" .}}</dl>

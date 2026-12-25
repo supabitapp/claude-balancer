@@ -15,8 +15,8 @@
 <a class="dim" href="{{path "/dashboard"}}">← Dashboard</a>
 </main></body></html>{{end}}
 
-{{define "locked"}}<main class="locked"><h1 class="side">{{site.Name}}</h1>
-<p class="dim">{{if .Disabled}}{{site.Name}} has no admin password. Set one from the server terminal to manage it here.{{else}}{{site.Name}} uses a different admin password. <a href="{{path "/admin/login"}}">Sign in to {{site.Name}}</a>{{end}}</p></main>{{end}}
+{{define "locked"}}<main class="locked"><h1 class="side">Codex</h1>
+<p class="dim">{{if .Disabled}}Codex has no admin password. Set one from the server terminal to manage it here.{{else}}Codex uses a different admin password. <a href="{{path "/admin/login"}}">Sign in to Codex</a>{{end}}</p></main>{{end}}
 
 {{define "csrf"}}<input type="hidden" name="csrf" value="{{.}}">{{end}}
 
@@ -24,9 +24,8 @@
 <p class="admin-brand"><strong>{{template "brand"}}</strong><span class="admin-badge">admin</span></p>
 <nav>
 <a href="{{path "/dashboard"}}">Public dashboard</a>
-<a href="{{path "/accounts"}}">Add {{with site.Name}}{{.}} {{end}}account</a>{{range site.Peers}}
-<a href="{{.Path}}/accounts">Add {{.Name}} account</a>{{end}}
-<form action="{{path "/admin/logout"}}" method="post">{{template "csrf" .Admin.CSRF}}<button class="action" type="submit">Sign out</button></form>
+{{if not site.Peers}}<a href="{{path "/accounts"}}">Add account</a>
+{{end}}<form action="{{path "/admin/logout"}}" method="post">{{template "csrf" .Admin.CSRF}}<button class="action" type="submit">Sign out</button></form>
 </nav>
 </header>{{end}}
 
