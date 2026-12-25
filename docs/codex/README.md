@@ -15,7 +15,7 @@ go install github.com/supabitapp/codex-balancer@latest
 ## Running the proxy
 
 ```
-codex-balancer server           # serve the proxy with a TUI at
+balancer codex server           # serve the proxy with a TUI at
 ```
 
 The server runs at http://127.0.0.1:8317
@@ -36,11 +36,11 @@ In the TUI, press `r` to cycle an account through normal, priority, and paused r
 There is a CLI to manage the accounts
 
 ```sh
-codex-balancer accounts add                 # sign in through a local browser
-codex-balancer accounts list
-codex-balancer accounts mode you@example.com priority
-codex-balancer accounts mode you@example.com paused
-codex-balancer accounts mode you@example.com normal
+balancer codex accounts add                 # sign in through a local browser
+balancer codex accounts list
+balancer codex accounts mode you@example.com priority
+balancer codex accounts mode you@example.com paused
+balancer codex accounts mode you@example.com normal
 ```
 
 Paused accounts stay in the pool but receive no routed requests. Existing connections restart so clients can reconnect to another account. Choose normal or priority to resume routing; space in the TUI restores the previous preference when resuming. Pauses persist across server restarts.
@@ -57,9 +57,9 @@ Other Business and Enterprise workspaces are displayed but excluded from routing
 Use the CLI to manage client API keys:
 
 ```sh
-codex-balancer keys add my-laptop
-codex-balancer keys list
-codex-balancer keys rm my-laptop
+balancer codex keys add my-laptop
+balancer codex keys list
+balancer codex keys rm my-laptop
 ```
 
 `keys list` includes the input, cached, output, and total tokens attributed to
@@ -69,7 +69,7 @@ State lives in `~/.codex-balancer/state.db`.
 
 ## Show quotas in Supaterm
 
-1. Run `codex-balancer keys add supaterm` on the balancer, or use an existing client key. This key can also make proxy requests and spend quota.
+1. Run `balancer codex keys add supaterm` on the balancer, or use an existing client key. This key can also make proxy requests and spend quota.
 2. In Supaterm, open **Settings → Providers → Usage providers → Add HTTP source**.
 3. Set **Endpoint URL** to `http://127.0.0.1:8317/v1/quota` if the balancer runs on the Supaterm server. For a remote balancer, use a direct HTTPS URL reachable from that server. Supaterm does not follow redirects.
 4. Paste the key alone into **Bearer token** and save. Supaterm sends `Authorization: Bearer <key>`. Running the balancer with `-no-auth` also disables authentication for this endpoint.
@@ -131,7 +131,7 @@ Merge this into `~/.pi/agent/models.json`, keeping any unrelated providers:
 ## Observability
 
 ```sh
-OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318 codex-balancer server -no-tui -json -otel
+OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318 balancer codex server -no-tui -json -otel
 ```
 
 See [OBSERVABILITY.md](OBSERVABILITY.md) for trace configuration, privacy/buffering

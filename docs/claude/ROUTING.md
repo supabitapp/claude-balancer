@@ -162,7 +162,7 @@ account that can spend them.
 - Fast and standard turns of one conversation keep separate owners, because the
   two speeds do not share a prompt cache. A fast turn prefers the fast owner,
   then the standard owner.
-- `claude-balancer settings set fast-mode off` removes `speed` and the
+- `balancer claude settings set fast-mode off` removes `speed` and the
   `fast-mode-2026-02-01` beta from every request. `default` forwards them.
 
 ## Streaming and reconnects

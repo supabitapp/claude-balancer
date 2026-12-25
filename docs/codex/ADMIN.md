@@ -14,7 +14,7 @@ uses the existing `/accounts` sign-in flow.
 Run this on the server:
 
 ```sh
-codex-balancer admin password
+balancer codex admin password
 ```
 
 Enter the new password twice at the hidden prompts. Use at least 8 bytes
@@ -22,14 +22,14 @@ Enter the new password twice at the hidden prompts. Use at least 8 bytes
 it does not require the previous password. Remote entry requires a terminal:
 
 ```sh
-ssh -t balancer codex-balancer admin password
+ssh -t balancer balancer codex admin password
 ```
 
 To choose another database or turn admin access off:
 
 ```sh
-codex-balancer admin password -state /path/to/state.db
-codex-balancer admin disable
+balancer codex admin password -state /path/to/state.db
+balancer codex admin disable
 ```
 
 Passwords cannot be passed as command arguments or through a pipe. Setting

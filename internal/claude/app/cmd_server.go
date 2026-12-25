@@ -23,11 +23,11 @@ import (
 const serverHelp = `Serve the balancing proxy.
 
 Usage:
-  claude-balancer server [flags]
+  balancer claude server [flags]
 
 Point a Claude Messages client at http://127.0.0.1:8317/v1/messages.
 
-Provision a key with "claude-balancer keys add <name>", then set
+Provision a key with "balancer claude keys add <name>", then set
 CLAUDE_BALANCER_API_KEY to that key before making requests.
 
 The server reads API keys from the state database. During an upgrade, it
@@ -77,7 +77,7 @@ func serverCmd(args []string, serving front.Server) (resultErr error) {
 			return fmt.Errorf("load API keys: %w", err)
 		}
 		if count == 0 {
-			return errors.New("no active API keys; run \"claude-balancer keys add <name>\" or pass -no-auth")
+			return errors.New("no active API keys; run \"balancer claude keys add <name>\" or pass -no-auth")
 		}
 		lookupAPIKey = store.apiKeyName
 	}

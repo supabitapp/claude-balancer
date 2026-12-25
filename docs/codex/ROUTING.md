@@ -113,7 +113,7 @@ retained owners and credit fallback. A socket whose account becomes free retires
 before forwarding another message.
 
 Credits are spent only on accounts an admin opts in with the Use credits
-control on the admin page or `codex-balancer accounts credits <account> on`.
+control on the admin page or `balancer codex accounts credits <account> on`.
 It is off for every account by default, whatever the plan. A free or workspace
 account that is opted in never takes included-quota placement. It joins credit
 fallback without the weekly-exhaustion requirement, so its credits are spent
@@ -368,12 +368,12 @@ The global `fast-mode` setting has three values:
 - `off`: force `service_tier: "default"` on every `response.create`.
 
 ```sh
-codex-balancer settings set fast-mode on
-codex-balancer settings set fast-mode off
-codex-balancer settings set fast-mode default
-codex-balancer settings get fast-mode
-codex-balancer settings list -json
-codex-balancer settings set -state /path/to/state.db fast-mode on
+balancer codex settings set fast-mode on
+balancer codex settings set fast-mode off
+balancer codex settings set fast-mode default
+balancer codex settings get fast-mode
+balancer codex settings list -json
+balancer codex settings set -state /path/to/state.db fast-mode on
 ```
 
 Settings persist in SQLite across restarts. Running servers poll them every

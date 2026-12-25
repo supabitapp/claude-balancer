@@ -25,13 +25,13 @@ Provision a client key. The command prints the secret once, so store it in a
 password manager or another protected secret store:
 
 ```sh
-claude-balancer keys add my-laptop
+balancer claude keys add my-laptop
 ```
 
 Add a Claude account from the machine running the CLI:
 
 ```sh
-claude-balancer accounts add
+balancer claude accounts add
 ```
 
 The command opens Claude sign-in and listens for the OAuth callback on
@@ -43,7 +43,7 @@ the account is added to the pool.
 Start the proxy:
 
 ```sh
-claude-balancer server
+balancer claude server
 ```
 
 The default listener is `http://127.0.0.1:8317`. A server refuses to start
@@ -72,7 +72,7 @@ already includes `/v1`.
    reachable from the Supaterm server. Supaterm does not follow redirects.
 3. Paste the client key alone into **Bearer token (optional)** and save.
    Leave it blank only for an isolated `-no-auth` server.
-   A dedicated key from `claude-balancer keys add supaterm` can be revoked
+   A dedicated key from `balancer claude keys add supaterm` can be revoked
    separately. Like any client key, it also authorizes proxy requests.
 
 `GET /v1/quota` returns version 1 JSON with an opaque ID and a short
@@ -84,7 +84,7 @@ appear with no windows after startup. If an account needs sign-in, polling
 stops and its last readings can stay visible until their reset times.
 
 To match a label to a local account, take the first eight hex digits of the
-SHA-256 hash of its `id` from `claude-balancer accounts list -json`. Hash the
+SHA-256 hash of its `id` from `balancer claude accounts list -json`. Hash the
 ID exactly as shown, without quotes or a trailing newline.
 
 Reading quotas never triggers an upstream refresh. This source provides no
@@ -109,7 +109,7 @@ Supaterm provider instance.
 The root path redirects to `/dashboard`. Set or reset the admin password with:
 
 ```sh
-claude-balancer admin password
+balancer claude admin password
 ```
 
 See [ADMIN.md](ADMIN.md) for password storage, session security, and dashboard
@@ -118,14 +118,14 @@ controls.
 ## Manage accounts and keys
 
 ```sh
-claude-balancer accounts list
-claude-balancer accounts mode you@example.com priority
-claude-balancer accounts mode you@example.com normal
-claude-balancer accounts mode you@example.com paused
-claude-balancer accounts rm you@example.com
+balancer claude accounts list
+balancer claude accounts mode you@example.com priority
+balancer claude accounts mode you@example.com normal
+balancer claude accounts mode you@example.com paused
+balancer claude accounts rm you@example.com
 
-claude-balancer keys list
-claude-balancer keys rm my-laptop
+balancer claude keys list
+balancer claude keys rm my-laptop
 ```
 
 `normal` accounts participate in the standard round-robin selector. `priority`
@@ -196,7 +196,7 @@ without a frame in either direction.
 Run with structured logs:
 
 ```sh
-claude-balancer server -no-tui -json
+balancer claude server -no-tui -json
 ```
 
 Responses include an `X-Claude-Balancer-Request-Id` header. OpenTelemetry is
@@ -204,7 +204,7 @@ optional:
 
 ```sh
 OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318 \
-  claude-balancer server -no-tui -json -otel
+  balancer claude server -no-tui -json -otel
 ```
 
 See [OBSERVABILITY.md](OBSERVABILITY.md) for trace fields, request events, and

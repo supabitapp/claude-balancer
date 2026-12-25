@@ -17,12 +17,12 @@ import (
 const accountsHelp = `Manage the account pool.
 
 Usage:
-  codex-balancer accounts add                 Sign in and add the account
-  codex-balancer accounts add --device-auth   Do the same with a code on another device
-  codex-balancer accounts list                Show pooled accounts
-  codex-balancer accounts mode <account> <mode> Set routing to normal, priority, or paused
-  codex-balancer accounts credits <account> on|off Spend an account's credits after included quota runs out
-  codex-balancer accounts rm <email>          Drop an account
+  balancer codex accounts add                 Sign in and add the account
+  balancer codex accounts add --device-auth   Do the same with a code on another device
+  balancer codex accounts list                Show pooled accounts
+  balancer codex accounts mode <account> <mode> Set routing to normal, priority, or paused
+  balancer codex accounts credits <account> on|off Spend an account's credits after included quota runs out
+  balancer codex accounts rm <email>          Drop an account
 
 Flags:
   -state string      state database (default %s)
@@ -165,7 +165,7 @@ func listAccounts(pool *Pool, asJSON bool) error {
 	}
 
 	if len(accounts) == 0 {
-		fmt.Println("no accounts; add one with: codex-balancer accounts add")
+		fmt.Println("no accounts; add one with: balancer codex accounts add")
 		return nil
 	}
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)

@@ -17,10 +17,10 @@ import (
 const accountsHelp = `Manage the account pool.
 
 Usage:
-  claude-balancer accounts add                 Sign in and add the account
-  claude-balancer accounts list                Show pooled accounts
-  claude-balancer accounts mode <account> <mode> Set routing to normal, priority, or paused
-  claude-balancer accounts rm <email>          Drop an account
+  balancer claude accounts add                 Sign in and add the account
+  balancer claude accounts list                Show pooled accounts
+  balancer claude accounts mode <account> <mode> Set routing to normal, priority, or paused
+  balancer claude accounts rm <email>          Drop an account
 
 Flags:
   -state string      state database (default %s)
@@ -142,7 +142,7 @@ func listAccounts(pool *Pool, asJSON bool) error {
 	}
 
 	if len(accounts) == 0 {
-		fmt.Println("no accounts; add one with: claude-balancer accounts add")
+		fmt.Println("no accounts; add one with: balancer claude accounts add")
 		return nil
 	}
 	names := accountLabels(accounts, label)

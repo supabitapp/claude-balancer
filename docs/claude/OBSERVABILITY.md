@@ -10,7 +10,7 @@ inference, or change account ownership.
 For JSON logs on stderr and the rotating log file:
 
 ```sh
-claude-balancer server -no-tui -json
+balancer claude server -no-tui -json
 ```
 
 HTTP records use `msg="messages request"`, a `stage`, and an independently
@@ -25,7 +25,7 @@ Enable actual traces with `-otel` and an OTLP HTTP collector:
 ```sh
 export OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1:4318"
 export OTEL_SERVICE_NAME="claude-balancer"
-claude-balancer server -no-tui -json -otel
+balancer claude server -no-tui -json -otel
 ```
 
 `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` can instead specify the full traces URL.

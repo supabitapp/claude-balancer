@@ -7,10 +7,10 @@ import (
 	"runtime/debug"
 )
 
-const usage = `codex-balancer spreads Codex turns across several ChatGPT accounts.
+const usage = `balancer codex spreads Codex turns across several ChatGPT accounts.
 
 Usage:
-  codex-balancer <command> [flags]
+  balancer codex <command> [flags]
 
 Commands:
   server     Serve the balancing proxy
@@ -20,7 +20,7 @@ Commands:
   admin      Set or reset the admin password
   version    Print the version
 
-Run "codex-balancer <command> -h" for flags.
+Run "balancer codex <command> -h" for flags.
 `
 
 // Run executes the command-line application with args.

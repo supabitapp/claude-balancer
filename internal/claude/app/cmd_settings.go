@@ -11,9 +11,9 @@ import (
 const settingsHelp = `Manage global settings.
 
 Usage:
-  claude-balancer settings set fast-mode <default|off>
-  claude-balancer settings get fast-mode
-  claude-balancer settings list [-json]
+  balancer claude settings set fast-mode <default|off>
+  balancer claude settings get fast-mode
+  balancer claude settings list [-json]
 
 Fast mode: default respects the client; off forces standard speed.
 

@@ -19,9 +19,9 @@ import (
 const keysHelp = `Manage client API keys.
 
 Usage:
-  claude-balancer keys add <name>    Provision a new API key
-  claude-balancer keys list          Show provisioned API keys
-  claude-balancer keys rm <name>     Revoke an API key
+  balancer claude keys add <name>    Provision a new API key
+  balancer claude keys list          Show provisioned API keys
+  balancer claude keys rm <name>     Revoke an API key
 
 Flags:
   -state string      state database (default %s)
@@ -159,7 +159,7 @@ func listAPIKeys(store *StateStore, asJSON bool) error {
 		return encoder.Encode(out)
 	}
 	if len(keys) == 0 {
-		fmt.Println("no API keys; add one with: claude-balancer keys add <name>")
+		fmt.Println("no API keys; add one with: balancer claude keys add <name>")
 		return nil
 	}
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)

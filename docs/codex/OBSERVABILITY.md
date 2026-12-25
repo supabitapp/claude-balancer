@@ -11,7 +11,7 @@ cache/ownership policy.
 For JSON logs on stderr and the existing rotating log file:
 
 ```sh
-codex-balancer server -no-tui -json
+balancer codex server -no-tui -json
 ```
 
 The server logger already enables DEBUG. HTTP records use `msg="http responses"`,
@@ -27,7 +27,7 @@ Enable actual traces with `-otel` and an OTLP HTTP collector, for example:
 ```sh
 export OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1:4318"
 export OTEL_SERVICE_NAME="codex-balancer"
-codex-balancer server -no-tui -json -otel
+balancer codex server -no-tui -json -otel
 ```
 
 `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` can instead specify the full traces URL.

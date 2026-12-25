@@ -7,10 +7,10 @@ import (
 	"runtime/debug"
 )
 
-const usage = `claude-balancer spreads Claude Messages requests across several Claude accounts.
+const usage = `balancer claude spreads Claude Messages requests across several Claude accounts.
 
 Usage:
-  claude-balancer <command> [flags]
+  balancer claude <command> [flags]
 
 Commands:
   server     Serve the balancing proxy
@@ -20,7 +20,7 @@ Commands:
   admin      Set or reset the admin password
   version    Print the version
 
-Run "claude-balancer <command> -h" for flags.
+Run "balancer claude <command> -h" for flags.
 `
 
 // Run executes the command-line application with args.

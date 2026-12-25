@@ -19,9 +19,9 @@ import (
 const keysHelp = `Manage client API keys.
 
 Usage:
-  codex-balancer keys add <name>    Provision a new API key
-  codex-balancer keys list          Show provisioned API keys
-  codex-balancer keys rm <name>     Revoke an API key
+  balancer codex keys add <name>    Provision a new API key
+  balancer codex keys list          Show provisioned API keys
+  balancer codex keys rm <name>     Revoke an API key
 
 Flags:
   -state string      state database (default %s)
@@ -160,7 +160,7 @@ func listAPIKeys(store *StateStore, asJSON bool) error {
 		return encoder.Encode(out)
 	}
 	if len(keys) == 0 {
-		fmt.Println("no API keys; add one with: codex-balancer keys add <name>")
+		fmt.Println("no API keys; add one with: balancer codex keys add <name>")
 		return nil
 	}
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)

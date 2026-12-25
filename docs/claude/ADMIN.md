@@ -32,7 +32,7 @@ disables automatic redemption.
 Run this on the server:
 
 ```sh
-claude-balancer admin password
+balancer claude admin password
 ```
 
 Enter the new password twice at the hidden prompts. A long passphrase is
@@ -40,14 +40,14 @@ recommended. The same command resets a forgotten password without requiring
 the previous password. Remote entry requires a terminal:
 
 ```sh
-ssh -t balancer claude-balancer admin password
+ssh -t balancer balancer claude admin password
 ```
 
 Choose another database or turn admin access off with:
 
 ```sh
-claude-balancer admin password -state /path/to/state.db
-claude-balancer admin disable
+balancer claude admin password -state /path/to/state.db
+balancer claude admin disable
 ```
 
 Passwords cannot be passed as command arguments or through a pipe. Setting or

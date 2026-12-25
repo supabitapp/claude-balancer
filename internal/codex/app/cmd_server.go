@@ -23,7 +23,7 @@ import (
 const serverHelp = `Serve the balancing proxy.
 
 Usage:
-  codex-balancer server [flags]
+  balancer codex server [flags]
 
 Merge these settings into ~/.codex/config.toml, keeping existing table entries:
 
@@ -41,7 +41,7 @@ Merge these settings into ~/.codex/config.toml, keeping existing table entries:
   supports_websockets = true
   supports_standalone_web_search = true
 
-Provision a key with "codex-balancer keys add <name>", then set
+Provision a key with "balancer codex keys add <name>", then set
 CODEX_BALANCER_API_KEY to that key before launching Codex.
 
 The server reads API keys from the state database. During an upgrade, it
@@ -91,7 +91,7 @@ func serverCmd(args []string, serving front.Server) (resultErr error) {
 			return fmt.Errorf("load API keys: %w", err)
 		}
 		if count == 0 {
-			return errors.New("no active API keys; run \"codex-balancer keys add <name>\" or pass -no-auth")
+			return errors.New("no active API keys; run \"balancer codex keys add <name>\" or pass -no-auth")
 		}
 		lookupAPIKey = store.apiKeyName
 	}
