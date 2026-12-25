@@ -13,9 +13,9 @@ section { margin-top: 1rem }
 main:has(> .side) { padding-bottom: 1.5rem }
 .peer main { padding-top: 1.5rem; border-top: 1px solid color-mix(in srgb, var(--text-main) 10%, transparent) }
 .locked p { margin: .5rem 0 0 }
-:is(#summary, #keys-summary, [id$="-summary"]:not([id$="workspace-summary"])), .dim, .empty, th, td, dt, dd { color: var(--text-muted) }
-:is(#summary, #keys-summary, [id$="-summary"]:not([id$="workspace-summary"])) { margin-left: .5rem; font-weight: 400; letter-spacing: normal; text-transform: none; white-space: nowrap }
-:is(#summary, #keys-summary, [id$="-summary"]:not([id$="workspace-summary"])), td, dd { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace }
+:is(#summary, [id$="-summary"]:not([id$="workspace-summary"])), .dim, .empty, th, td, dt, dd { color: var(--text-muted) }
+:is(#summary, [id$="-summary"]:not([id$="workspace-summary"])) { margin-left: .5rem; font-weight: 400; letter-spacing: normal; text-transform: none; white-space: nowrap }
+:is(#summary, [id$="-summary"]:not([id$="workspace-summary"])), td, dd { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace }
 .dot { margin: 0 .35rem; color: var(--text-muted) }
 .reset-count { color: var(--text-main) }
 :is(#stream-status, [id$="-stream-status"]) { margin-left: .5rem; font-weight: 400; letter-spacing: normal; text-transform: none }
