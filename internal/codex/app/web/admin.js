@@ -40,8 +40,8 @@ function placeOpenPopovers() {
 }
 
 async function checkSession() {
-  const response = await fetch("/admin", { method: "HEAD", redirect: "manual", cache: "no-store" })
-  if (response.type === "opaqueredirect" || response.status === 503) location.assign("/admin/login")
+  const response = await fetch(location.pathname, { method: "HEAD", redirect: "manual", cache: "no-store" })
+  if (response.type === "opaqueredirect" || response.status === 503) location.reload()
 }
 
 notice.addEventListener("click", event => {

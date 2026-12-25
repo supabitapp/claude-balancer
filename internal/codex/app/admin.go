@@ -78,6 +78,7 @@ func (s *server) adminRoutes() http.Handler {
 	mux.HandleFunc("POST /admin/accounts/{action}", s.requireAdmin(s.adminAccountAction))
 	mux.HandleFunc("POST /admin/keys/{action}", s.requireAdmin(s.adminKeyAction))
 	mux.HandleFunc("GET /admin/events", s.requireAdmin(s.adminEvents))
+	mux.HandleFunc("GET /admin/embed", s.adminEmbed)
 	protection := http.NewCrossOriginProtection()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -217,6 +218,14 @@ func (s *server) adminDashboard(now time.Time, session adminSession, keys []admi
 }
 
 func (s *server) renderAdmin(w http.ResponseWriter, r *http.Request, session adminSession, notice, secret string, status int) {
+	name := "admin-response"
+	if r.Header.Get("HX-Request") != "true" {
+		name = "page"
+	}
+	s.renderAdminTemplate(w, r, session, name, notice, secret, status)
+}
+
+func (s *server) renderAdminTemplate(w http.ResponseWriter, r *http.Request, session adminSession, name, notice, secret string, status int) {
 	now := time.Now()
 	keys, err := s.adminKeys(now)
 	if err != nil {
@@ -225,10 +234,6 @@ func (s *server) renderAdmin(w http.ResponseWriter, r *http.Request, session adm
 	}
 	view := s.adminDashboard(now, session, keys)
 	view.Admin.Notice, view.Admin.Secret, view.Admin.Error = notice, secret, status >= 400
-	name := "admin-response"
-	if r.Header.Get("HX-Request") != "true" {
-		name = "page"
-	}
 	body, err := renderDashboard(name, view)
 	if err != nil {
 		s.adminError(w, r, err)

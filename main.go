@@ -39,13 +39,14 @@ Flags:
 
 type provider struct {
 	name  string
+	title string
 	run   func([]string) error
 	serve func([]string, front.Server) error
 }
 
 var providers = []provider{
-	{name: "claude", run: claude.Run, serve: claude.Serve},
-	{name: "codex", run: codex.Run, serve: codex.Serve},
+	{name: "claude", title: "Claude", run: claude.Run, serve: claude.Serve},
+	{name: "codex", title: "Codex", run: codex.Run, serve: codex.Serve},
 }
 
 func main() {
@@ -131,7 +132,7 @@ func serverCmd(args []string) error {
 	}
 	defer shared.Close()
 	for i := range sides {
-		mount, err := shared.Mount(strings.Split(*sides[i].hosts, ",")...)
+		mount, err := shared.Mount(sides[i].title, strings.Split(*sides[i].hosts, ",")...)
 		if err != nil {
 			return fmt.Errorf("%s: %w", sides[i].name, err)
 		}

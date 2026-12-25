@@ -162,6 +162,7 @@ func Serve(args []string, listener front.Server) (resultErr error) {
 		defer own.Close()
 		listener = own
 	}
+	site = listener.Place()
 	shutdownDone := make(chan struct{})
 	var shutdownErr error
 	var shutdownOnce sync.Once

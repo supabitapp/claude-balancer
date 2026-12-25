@@ -4,8 +4,9 @@
 
 `balancer` is one Go binary that spreads Claude Messages traffic across several
 Claude accounts and Codex Responses traffic across several ChatGPT accounts.
-The two sides share a process and a listening address. Each keeps its own
-routing logic, state database, API keys, admin password and dashboard.
+The two sides share a process, a listening address, one dashboard and one
+admin page. Each keeps its own routing logic, state database, API keys and
+admin password.
 
 | Side | Serves | Guide | Routing rules |
 | --- | --- | --- | --- |
@@ -56,11 +57,30 @@ request, so in the example Codex answers `127.0.0.1:8317`. With hosts on both
 sides, any other host gets `421 Misdirected Request`. Leaving both sides
 without hosts is an error.
 
-To reach the Claude side in the example without DNS:
+A path that starts with `/claude` or `/codex` reaches that side on every host,
+whatever the `Host` header says:
 
 ```sh
-curl -H 'Host: claude.example.com' http://127.0.0.1:8317/stats
+curl http://127.0.0.1:8317/claude/stats
+curl http://127.0.0.1:8317/codex/stats
 ```
+
+### Dashboard and admin
+
+`/dashboard` and `/admin` show both sides on one page, on every host. The side
+that owns the host comes first. `/claude/admin` and `/codex/admin` are the same
+page with that side first.
+
+One sign-in opens both sides when they share an admin password, and one
+sign-out closes both. Set the password on each side:
+
+```sh
+balancer claude admin password
+balancer codex admin password
+```
+
+A side with a different password shows as locked on the page, with a link to
+its own sign-in.
 
 The server starts answering once both sides are ready. It exits if either side
 fails to start, for example when a side has no API key and `-no-auth` is not

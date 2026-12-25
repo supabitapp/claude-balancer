@@ -124,6 +124,7 @@ func adminCookie(r *http.Request, login bool) *http.Cookie {
 	if local {
 		name = "cb-admin-local"
 	}
+	name += strings.ReplaceAll(site.Path, "/", "-")
 	if login {
 		name += "-login"
 	}
@@ -182,7 +183,7 @@ func (s *server) adminCredential(w http.ResponseWriter, r *http.Request) (string
 	}
 	if hash == "" {
 		if r.Header.Get("HX-Request") == "true" {
-			w.Header().Set("HX-Redirect", "/admin/login")
+			w.Header().Set("HX-Redirect", sitePath("/admin/login"))
 		}
 		s.renderAdminLogin(w, http.StatusServiceUnavailable, adminLoginView{Disabled: true})
 		return "", false
@@ -206,10 +207,10 @@ func (s *server) requireAdmin(next func(http.ResponseWriter, *http.Request, admi
 		if !ok {
 			clearAdminCookie(w, r, false)
 			if r.Header.Get("HX-Request") == "true" {
-				w.Header().Set("HX-Redirect", "/admin/login")
+				w.Header().Set("HX-Redirect", sitePath("/admin/login"))
 				w.WriteHeader(http.StatusUnauthorized)
 			} else {
-				http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
+				http.Redirect(w, r, sitePath("/admin/login"), http.StatusSeeOther)
 			}
 			return
 		}
@@ -231,7 +232,7 @@ func (s *server) adminLoginPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, ok, err := s.adminSession(adminCookieValue(r, false), hash, time.Now()); err == nil && ok {
-		http.Redirect(w, r, "/admin", http.StatusSeeOther)
+		http.Redirect(w, r, sitePath("/admin"), http.StatusSeeOther)
 		return
 	}
 	s.showAdminLogin(w, r, hash, http.StatusOK, "")
@@ -276,7 +277,7 @@ func (s *server) adminLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	setAdminSessionCookie(w, r, token, session.expires)
 	clearAdminCookie(w, r, true)
-	http.Redirect(w, r, "/admin", http.StatusSeeOther)
+	http.Redirect(w, r, sitePath("/admin"), http.StatusSeeOther)
 }
 
 func (s *server) adminLogout(w http.ResponseWriter, r *http.Request, _ adminSession) {
@@ -285,7 +286,7 @@ func (s *server) adminLogout(w http.ResponseWriter, r *http.Request, _ adminSess
 		s.adminError(w, r, err)
 		return
 	}
-	http.Redirect(w, r, "/admin/login", http.StatusSeeOther)
+	http.Redirect(w, r, sitePath("/admin/login"), http.StatusSeeOther)
 }
 
 func (s *server) adminError(w http.ResponseWriter, r *http.Request, err error) {

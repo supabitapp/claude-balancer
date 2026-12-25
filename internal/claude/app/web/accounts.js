@@ -11,9 +11,9 @@ const wait = () => new Promise(resolve => setTimeout(resolve, 1000))
 
 const redirectAfterSignIn = async () => {
   while (true) {
-    const response = await fetch("/accounts/status")
+    const response = await fetch(location.pathname.replace(/\/$/, "") + "/status")
     if (response.status === 200) {
-      window.location.assign("/dashboard")
+      window.location.assign(location.pathname.replace(/\/accounts\/?$/, "/dashboard"))
       return
     }
     if (response.status !== 204) return

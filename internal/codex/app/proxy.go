@@ -91,7 +91,7 @@ func (s *server) routes() http.Handler {
 	mux.Handle("/admin", admin)
 	mux.Handle("/admin/", admin)
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, "/dashboard", http.StatusPermanentRedirect)
+		http.Redirect(w, r, sitePath("/dashboard"), http.StatusPermanentRedirect)
 	})
 	mux.HandleFunc("GET /accounts", s.accountsPage)
 	mux.HandleFunc("GET /accounts/status", s.accountLoginStatus)
@@ -124,6 +124,7 @@ func (s *server) routes() http.Handler {
 		),
 	)
 	mux.HandleFunc("GET /dashboard", s.dashboardPage)
+	mux.HandleFunc("GET /dashboard/embed", s.dashboardEmbed)
 	mux.HandleFunc(
 		"GET /favicon.svg",
 		webAsset("web/favicon.svg", "image/svg+xml", "public, max-age=3600"),

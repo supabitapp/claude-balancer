@@ -1,10 +1,10 @@
 const tooltip = document.querySelector("#dashboard-tooltip")
-const streamStatus = document.querySelector("#stream-status")
 let active
 
-function setStreamStatus(state) {
-  streamStatus.dataset.state = state
-  streamStatus.textContent = state
+function setStreamStatus(stream, state) {
+  const status = stream.querySelector('[id$="stream-status"]')
+  status.dataset.state = state
+  status.textContent = state
 }
 
 function tooltipAnchor(element) {
@@ -74,6 +74,6 @@ document.addEventListener("htmx:sseMessage", () => {
   else if (active && !active.isConnected) hideTooltip()
 })
 
-document.addEventListener("htmx:sseOpen", () => setStreamStatus("live"))
-document.addEventListener("htmx:sseError", () => setStreamStatus("reconnecting"))
-document.addEventListener("htmx:sseClose", () => setStreamStatus("disconnected"))
+document.addEventListener("htmx:sseOpen", event => setStreamStatus(event.target, "live"))
+document.addEventListener("htmx:sseError", event => setStreamStatus(event.target, "reconnecting"))
+document.addEventListener("htmx:sseClose", event => setStreamStatus(event.target, "disconnected"))

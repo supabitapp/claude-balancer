@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/supabitapp/claude-balancer/internal/front"
 	"unicode"
 )
 
@@ -36,6 +38,9 @@ func webTemplate(name string) *template.Template {
 	return template.New(name).Funcs(template.FuncMap{
 		"dashboardAssetURL": dashboardAssetURL,
 		"waterCSSURL":       func() string { return waterCSSURL },
+		"path":              sitePath,
+		"id":                siteID,
+		"site":              func() front.Place { return site },
 	})
 }
 
@@ -245,12 +250,12 @@ func dashboardAssetURL(name string) string {
 		panic(err)
 	}
 	hash := sha256.Sum256(content)
-	return fmt.Sprintf("/dashboard/assets/%s?v=%x", name, hash[:8])
+	return fmt.Sprintf("%s/dashboard/assets/%s?v=%x", site.Path, name, hash[:8])
 }
 
 func dashboardDOMID(prefix string, values ...string) string {
 	hash := sha256.Sum256([]byte(strings.Join(values, "\x00")))
-	return fmt.Sprintf("%s-%x", prefix, hash[:8])
+	return siteID(fmt.Sprintf("%s-%x", prefix, hash[:8]))
 }
 
 func webAsset(path, contentType, cacheControl string) http.HandlerFunc {

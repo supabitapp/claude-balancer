@@ -1,6 +1,6 @@
 {{define "head-common"}}<meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="{{path "/favicon.svg"}}" type="image/svg+xml">
 <link rel="stylesheet" href="{{waterCSSURL}}">
 <link rel="stylesheet" href="{{dashboardAssetURL "dashboard.css"}}">{{end}}
 
@@ -9,73 +9,78 @@
 <head>
 {{template "head-common"}}
 {{if .Admin}}<meta name="htmx-config" content='{"allowEval":false,"includeIndicatorStyles":false,"historyCacheSize":0,"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"[45]..","swap":true,"error":true}]}'>
-<title>Admin · Claude Balancer</title>
+<title>Admin · {{template "brand"}}</title>
 <link rel="stylesheet" href="{{dashboardAssetURL "admin.css"}}">
-{{else}}<title>Claude Balancer</title>
+{{else}}<title>{{template "brand"}}</title>
 {{end}}<script src="{{dashboardAssetURL "dashboard.js"}}" defer></script>
-<script src="/dashboard/assets/htmx-2.0.10.min.js" defer></script>
-<script src="/dashboard/assets/idiomorph-0.7.4.min.js" defer></script>
-<script src="/dashboard/assets/sse-2.2.4.min.js" defer></script>
+<script src="{{path "/dashboard/assets/htmx-2.0.10.min.js"}}" defer></script>
+<script src="{{path "/dashboard/assets/idiomorph-0.7.4.min.js"}}" defer></script>
+<script src="{{path "/dashboard/assets/sse-2.2.4.min.js"}}" defer></script>
 {{if .Admin}}<script src="{{dashboardAssetURL "admin.js"}}" defer></script>
 {{end}}</head>
 {{if .Admin}}<body class="admin" hx-history="false">
 {{template "admin-header" .}}
-<div hx-ext="sse,morph" sse-connect="/admin/events" sse-swap="dashboard" hx-swap="none">
-{{template "dashboard" .}}
-</div>
+{{template "embed" .}}{{template "peers" .}}
 <div id="admin-notice" data-state="{{if .Admin.Error}}error{{else}}ok{{end}}" aria-live="polite">{{template "admin-notice" .}}</div>
 {{else}}<body>
-<div hx-ext="sse,morph" sse-connect="/dashboard/events" sse-swap="dashboard" hx-swap="none">
-{{template "dashboard" .}}
-</div>
+{{template "embed" .}}{{template "peers" .}}
 {{end}}<div id="dashboard-tooltip" role="tooltip" hidden></div>
 </body>
 </html>{{end}}
 
-{{define "dashboard"}}<main id="dashboard"{{if .Admin}} hx-target="#admin-notice" hx-swap="innerHTML" hx-disabled-elt="find button"{{end}}>
+{{define "brand"}}{{if site.Peers}}Balancer{{else}}Claude Balancer{{end}}{{end}}
+
+{{define "embed"}}<div hx-ext="sse,morph" sse-connect="{{if .Admin}}{{path "/admin/events"}}{{else}}{{path "/dashboard/events"}}{{end}}" sse-swap="dashboard" hx-swap="none">
+{{template "dashboard" .}}
+</div>{{end}}
+
+{{define "peers"}}{{range site.Peers}}
+<div class="peer" hx-get="{{.Path}}{{if $.Admin}}/admin/embed{{else}}/dashboard/embed{{end}}" hx-trigger="load"></div>{{end}}{{end}}
+
+{{define "dashboard"}}<main id="{{id "dashboard"}}"{{if .Admin}} hx-target="#admin-notice" hx-swap="innerHTML" hx-disabled-elt="find button"{{end}}>{{if site.Peers}}<h1 class="side">{{site.Name}}</h1>{{end}}
 <section>
-<h2>Overview <span id="stream-status" data-state="connecting" aria-live="polite">connecting</span></h2>
-<dl id="overview" class="overview">{{template "overview" .}}</dl>
+<h2>Overview <span id="{{id "stream-status"}}" data-state="connecting" aria-live="polite">connecting</span></h2>
+<dl id="{{id "overview"}}" class="overview">{{template "overview" .}}</dl>
 </section>
 <section>
-<h2>Accounts <span id="summary">{{template "summary" .}}</span></h2>
-<div id="accounts" class="scroll">
+<h2>Accounts <span id="{{id "summary"}}">{{template "summary" .}}</span></h2>
+<div id="{{id "accounts"}}" class="scroll">
 {{template "accounts" .}}
 </div>
 </section>
 {{template "workspace-section" .}}
 <section>
-<h2>Active Threads&nbsp; <span id="routing-count">{{len .Threads}}</span></h2>
-<div id="threads" class="scroll">
+<h2>Active Threads&nbsp; <span id="{{id "routing-count"}}">{{len .Threads}}</span></h2>
+<div id="{{id "threads"}}" class="scroll">
 {{template "threads" .}}
 </div>
 </section>
 <section>
 <h2>Events</h2>
-<div id="events" class="scroll">
+<div id="{{id "events"}}" class="scroll">
 {{template "events" .}}
 </div>
 </section>
 {{if .Admin}}{{template "keys-section" .}}{{end}}
 </main>{{end}}
 
-{{define "overview-update"}}<dl id="overview" class="overview" hx-swap-oob="morph">{{template "overview" .}}</dl>{{end}}
-{{define "summary-update"}}<span id="summary" hx-swap-oob="morph">{{template "summary" .}}</span>{{end}}
-{{define "accounts-update"}}<div id="accounts" class="scroll" hx-swap-oob="morph">{{template "accounts" .}}</div>{{end}}
-{{define "workspace-section-update"}}<section id="workspace-section" hx-swap-oob="morph"{{if not .Workspaces}} hidden{{end}}>{{template "workspace-section-content" .}}</section>{{end}}
-{{define "routing-count-update"}}<span id="routing-count" hx-swap-oob="morph">{{len .Threads}}</span>{{end}}
-{{define "threads-update"}}<div id="threads" class="scroll" hx-swap-oob="morph">{{template "threads" .}}</div>{{end}}
-{{define "events-update"}}<div id="events" class="scroll" hx-swap-oob="morph">{{template "events" .}}</div>{{end}}
+{{define "overview-update"}}<dl id="{{id "overview"}}" class="overview" hx-swap-oob="morph">{{template "overview" .}}</dl>{{end}}
+{{define "summary-update"}}<span id="{{id "summary"}}" hx-swap-oob="morph">{{template "summary" .}}</span>{{end}}
+{{define "accounts-update"}}<div id="{{id "accounts"}}" class="scroll" hx-swap-oob="morph">{{template "accounts" .}}</div>{{end}}
+{{define "workspace-section-update"}}<section id="{{id "workspace-section"}}" hx-swap-oob="morph"{{if not .Workspaces}} hidden{{end}}>{{template "workspace-section-content" .}}</section>{{end}}
+{{define "routing-count-update"}}<span id="{{id "routing-count"}}" hx-swap-oob="morph">{{len .Threads}}</span>{{end}}
+{{define "threads-update"}}<div id="{{id "threads"}}" class="scroll" hx-swap-oob="morph">{{template "threads" .}}</div>{{end}}
+{{define "events-update"}}<div id="{{id "events"}}" class="scroll" hx-swap-oob="morph">{{template "events" .}}</div>{{end}}
 
 {{define "overview"}}{{range .Overview}}<div id="{{.DOMID}}"><dt>{{.Name}}</dt><dd>{{if and $.Admin (eq .Name "fast mode")}}{{template "fast-mode-control" $}}{{else if .Info}}<span id="{{.DOMID}}-tooltip" class="has-tooltip" data-tooltip="{{.Info}}"{{if .InfoStrong}} data-tooltip-strong="{{.InfoStrong}}"{{end}} aria-describedby="dashboard-tooltip" tabindex="0">{{.Value}}</span>{{else}}{{.Value}}{{end}}</dd></div>{{end}}{{end}}
 
 {{define "summary"}}{{range $index, $item := .Summary}}{{if $index}}<span class="dot">·</span>{{end}}<span>{{$item.Count}} {{$item.Label}}</span>{{end}}{{end}}
 
-{{define "workspace-section"}}<section id="workspace-section"{{if not .Workspaces}} hidden{{end}}>{{template "workspace-section-content" .}}</section>{{end}}
+{{define "workspace-section"}}<section id="{{id "workspace-section"}}"{{if not .Workspaces}} hidden{{end}}>{{template "workspace-section-content" .}}</section>{{end}}
 
 {{define "workspace-section-content"}}
-<h2>Business &amp; Enterprise <span id="workspace-summary">{{len .Workspaces}} not routed</span></h2>
-<div id="workspaces" class="scroll">
+<h2>Business &amp; Enterprise <span id="{{id "workspace-summary"}}">{{len .Workspaces}} not routed</span></h2>
+<div id="{{id "workspaces"}}" class="scroll">
 {{template "workspaces" .}}
 </div>
 {{end}}

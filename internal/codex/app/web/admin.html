@@ -1,28 +1,32 @@
 {{define "login"}}<!doctype html><html lang="en"><head>{{template "head-common"}}
-<title>Admin · Codex Balancer</title>
+<title>Admin · {{template "brand"}}</title>
 <link rel="stylesheet" href="{{dashboardAssetURL "admin.css"}}"></head>
 <body class="admin" hx-history="false"><main class="login">
-<p class="admin-brand"><strong>Codex Balancer</strong><span class="admin-badge">admin</span></p>
+<p class="admin-brand"><strong>{{template "brand"}}</strong><span class="admin-badge">admin</span></p>
 {{if .Disabled}}<p>Admin access is disabled.</p><p class="dim">Set an admin password from the server terminal to enable access.</p>
 {{else}}<p class="dim">Sign in to manage accounts, routing, and API keys.</p>
 {{if .Error}}<p class="login-error" role="alert">{{.Error}}</p>{{end}}
-<form action="/admin/login" method="post">
+<form action="{{path "/admin/login"}}" method="post">
 <input type="hidden" name="csrf" value="{{.CSRF}}">
 <label for="password">Admin password</label>
 <input id="password" name="password" type="password" autocomplete="current-password" required maxlength="1024" autofocus>
 <button type="submit">Sign in</button>
 </form>{{end}}
-<a class="dim" href="/dashboard">← Dashboard</a>
+<a class="dim" href="{{path "/dashboard"}}">← Dashboard</a>
 </main></body></html>{{end}}
+
+{{define "locked"}}<main class="locked"><h1 class="side">{{site.Name}}</h1>
+<p class="dim">{{if .Disabled}}{{site.Name}} has no admin password. Set one from the server terminal to manage it here.{{else}}{{site.Name}} uses a different admin password. <a href="{{path "/admin/login"}}">Sign in to {{site.Name}}</a>{{end}}</p></main>{{end}}
 
 {{define "csrf"}}<input type="hidden" name="csrf" value="{{.}}">{{end}}
 
 {{define "admin-header"}}<header class="admin-bar">
-<p class="admin-brand"><strong>Codex Balancer</strong><span class="admin-badge">admin</span></p>
+<p class="admin-brand"><strong>{{template "brand"}}</strong><span class="admin-badge">admin</span></p>
 <nav>
-<a href="/dashboard">Public dashboard</a>
-<a href="/accounts">Add account</a>
-<form action="/admin/logout" method="post">{{template "csrf" .Admin.CSRF}}<button class="action" type="submit">Sign out</button></form>
+<a href="{{path "/dashboard"}}">Public dashboard</a>
+<a href="{{path "/accounts"}}">Add {{with site.Name}}{{.}} {{end}}account</a>{{range site.Peers}}
+<a href="{{.Path}}/accounts">Add {{.Name}} account</a>{{end}}
+<form action="{{path "/admin/logout"}}" method="post">{{template "csrf" .Admin.CSRF}}<button class="action" type="submit">Sign out</button></form>
 </nav>
 </header>{{end}}
 
@@ -36,13 +40,13 @@
 {{template "keys-update" .}}
 {{template "events-update" .}}{{end}}
 
-{{define "fast-mode-control"}}<form class="segmented" action="/admin/settings" method="post" hx-post="/admin/settings" hx-confirm="Change fast mode? Existing connections restart, which can interrupt active turns.">{{template "csrf" .Admin.CSRF}}
+{{define "fast-mode-control"}}<form class="segmented" action="{{path "/admin/settings"}}" method="post" hx-post="{{path "/admin/settings"}}" hx-confirm="Change fast mode? Existing connections restart, which can interrupt active turns.">{{template "csrf" .Admin.CSRF}}
 <button type="submit" name="fast-mode" value="default" aria-pressed="{{eq .Admin.FastMode "default"}}">default</button>
 <button type="submit" name="fast-mode" value="on" aria-pressed="{{eq .Admin.FastMode "on"}}">fast</button>
 <button type="submit" name="fast-mode" value="off" aria-pressed="{{eq .Admin.FastMode "off"}}">standard</button>
 </form>{{end}}
 
-{{define "routing-control"}}<form class="routing" action="/admin/accounts/mode" method="post" hx-post="/admin/accounts/mode" hx-trigger="change" hx-disabled-elt="find select">{{template "csrf" .CSRF}}<input type="hidden" name="account" value="{{.Row.ID}}">
+{{define "routing-control"}}<form class="routing" action="{{path "/admin/accounts/mode"}}" method="post" hx-post="{{path "/admin/accounts/mode"}}" hx-trigger="change" hx-disabled-elt="find select">{{template "csrf" .CSRF}}<input type="hidden" name="account" value="{{.Row.ID}}">
 <select name="mode" data-mode="{{.Row.Mode}}" aria-label="Routing for {{.Row.Name}}">
 <option value="normal"{{if eq .Row.Mode "normal"}} selected{{end}}>normal</option>
 <option value="priority"{{if eq .Row.Mode "priority"}} selected{{end}}>priority</option>
@@ -50,31 +54,31 @@
 </select><noscript><button class="action" type="submit">save</button></noscript>
 </form>{{end}}
 
-{{define "credits-control"}}<form class="segmented" action="/admin/accounts/credits" method="post" hx-post="/admin/accounts/credits" aria-label="Use credits for {{.Row.Name}}">{{template "csrf" .CSRF}}<input type="hidden" name="account" value="{{.Row.ID}}">
+{{define "credits-control"}}<form class="segmented" action="{{path "/admin/accounts/credits"}}" method="post" hx-post="{{path "/admin/accounts/credits"}}" aria-label="Use credits for {{.Row.Name}}">{{template "csrf" .CSRF}}<input type="hidden" name="account" value="{{.Row.ID}}">
 <button type="submit" name="allow" value="false" aria-pressed="{{not .Row.AllowCredits}}">off</button>
 <button type="submit" name="allow" value="true" aria-pressed="{{.Row.AllowCredits}}">on</button>
 </form>{{end}}
 
-{{define "banked-reset-control"}}<form class="inline" action="/admin/accounts/reset" method="post" hx-post="/admin/accounts/reset" hx-confirm="Use one banked reset for {{.Row.Name}} now?">{{template "csrf" .CSRF}}<input type="hidden" name="account" value="{{.Row.ID}}"><input type="hidden" name="credit" value="{{.Row.ResetCreditID}}"><button class="action" type="submit" aria-label="Use banked reset for {{.Row.Name}}">use</button></form>{{end}}
+{{define "banked-reset-control"}}<form class="inline" action="{{path "/admin/accounts/reset"}}" method="post" hx-post="{{path "/admin/accounts/reset"}}" hx-confirm="Use one banked reset for {{.Row.Name}} now?">{{template "csrf" .CSRF}}<input type="hidden" name="account" value="{{.Row.ID}}"><input type="hidden" name="credit" value="{{.Row.ResetCreditID}}"><button class="action" type="submit" aria-label="Use banked reset for {{.Row.Name}}">use</button></form>{{end}}
 
 {{define "account-actions"}}<button class="menu-trigger" type="button" popovertarget="{{.Row.DOMID}}-menu" aria-label="Actions for {{.Row.Name}}">⋯</button>
 <div id="{{.Row.DOMID}}-menu" class="menu" popover>
-<form action="/admin/accounts/refresh" method="post" hx-post="/admin/accounts/refresh">{{template "csrf" .CSRF}}<input type="hidden" name="account" value="{{.Row.ID}}"><button type="submit" aria-label="Refresh quota and banked credits for {{.Row.Name}}">refresh quota</button></form>
-<form action="/admin/accounts/remove" method="post" hx-post="/admin/accounts/remove" hx-confirm="Remove {{.Row.Name}} from the pool? Existing connections will restart.">{{template "csrf" .CSRF}}<input type="hidden" name="account" value="{{.Row.ID}}"><button class="danger" type="submit" aria-label="Remove {{.Row.Name}}">remove account</button></form>
+<form action="{{path "/admin/accounts/refresh"}}" method="post" hx-post="{{path "/admin/accounts/refresh"}}">{{template "csrf" .CSRF}}<input type="hidden" name="account" value="{{.Row.ID}}"><button type="submit" aria-label="Refresh quota and banked credits for {{.Row.Name}}">refresh quota</button></form>
+<form action="{{path "/admin/accounts/remove"}}" method="post" hx-post="{{path "/admin/accounts/remove"}}" hx-confirm="Remove {{.Row.Name}} from the pool? Existing connections will restart.">{{template "csrf" .CSRF}}<input type="hidden" name="account" value="{{.Row.ID}}"><button class="danger" type="submit" aria-label="Remove {{.Row.Name}}">remove account</button></form>
 </div>{{end}}
 
-{{define "keys-section"}}<section id="keys-section">
-<h2>API keys <span id="keys-summary">{{template "keys-summary" .}}</span><button class="action key-add" type="button" popovertarget="key-create">+ new key</button></h2>
-<form id="key-create" class="key-create" popover action="/admin/keys/add" method="post" hx-post="/admin/keys/add" data-reset-on-success>{{template "csrf" .Admin.CSRF}}
+{{define "keys-section"}}<section id="{{id "keys-section"}}">
+<h2>API keys <span id="{{id "keys-summary"}}">{{template "keys-summary" .}}</span><button class="action key-add" type="button" popovertarget="{{id "key-create"}}">+ new key</button></h2>
+<form id="{{id "key-create"}}" class="key-create" popover action="{{path "/admin/keys/add"}}" method="post" hx-post="{{path "/admin/keys/add"}}" data-reset-on-success>{{template "csrf" .Admin.CSRF}}
 <input name="name" placeholder="Key name, e.g. my-laptop" aria-label="New key name" required maxlength="128" autocomplete="off" autofocus>
 <button class="action primary" type="submit">Create</button>
 </form>
-<div id="keys" class="scroll">
+<div id="{{id "keys"}}" class="scroll">
 {{template "keys" .}}
 </div>
 </section>{{end}}
 
-{{define "keys-update"}}<span id="keys-summary" hx-swap-oob="morph">{{template "keys-summary" .}}</span><div id="keys" class="scroll" hx-swap-oob="morph">{{template "keys" .}}</div>{{end}}
+{{define "keys-update"}}<span id="{{id "keys-summary"}}" hx-swap-oob="morph">{{template "keys-summary" .}}</span><div id="{{id "keys"}}" class="scroll" hx-swap-oob="morph">{{template "keys" .}}</div>{{end}}
 
 {{define "keys-summary"}}{{.Admin.ActiveKeys}} active{{if .Admin.RevokedKeys}}<span class="dot">·</span>{{.Admin.RevokedKeys}} revoked{{end}}<span class="dot">·</span>usage from {{.Admin.UsageSince}}{{end}}
 
@@ -104,7 +108,7 @@
 <td>{{.LifetimeCost}}</td>
 <td class="dim">{{.Created}}</td>
 <td class="dim">{{.LastUsed}}</td>
-<td class="actions">{{if .Active}}<form action="/admin/keys/revoke" method="post" hx-post="/admin/keys/revoke" hx-confirm="Revoke {{.Name}}? New requests using this key will be rejected.">{{template "csrf" $.Admin.CSRF}}<input type="hidden" name="name" value="{{.Name}}"><button class="action danger" type="submit" aria-label="Revoke {{.Name}}">revoke</button></form>{{end}}</td>
+<td class="actions">{{if .Active}}<form action="{{path "/admin/keys/revoke"}}" method="post" hx-post="{{path "/admin/keys/revoke"}}" hx-confirm="Revoke {{.Name}}? New requests using this key will be rejected.">{{template "csrf" $.Admin.CSRF}}<input type="hidden" name="name" value="{{.Name}}"><button class="action danger" type="submit" aria-label="Revoke {{.Name}}">revoke</button></form>{{end}}</td>
 </tr>{{end}}{{else}}<tr><td class="empty" colspan="11">no API keys yet</td></tr>{{end}}</tbody>
 </table>
 {{end}}

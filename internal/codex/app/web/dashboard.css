@@ -9,26 +9,30 @@ body { max-width: none; min-height: 100vh; margin: 0; padding: 0 }
 main { width: var(--page-width); margin: 0 auto; padding: 1rem 0 3rem }
 h2 { margin: 0 0 .5rem; font-size: .75rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase }
 section { margin-top: 1rem }
-#summary, #keys-summary, .dim, .empty, th, td, dt, dd { color: var(--text-muted) }
-#summary, #keys-summary { margin-left: .5rem; font-weight: 400; letter-spacing: normal; text-transform: none; white-space: nowrap }
-#summary, #keys-summary, td, dd { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace }
+.side { margin: 0; font-size: 1rem; font-weight: 600 }
+main:has(> .side) { padding-bottom: 1.5rem }
+.peer main { padding-top: 1.5rem; border-top: 1px solid color-mix(in srgb, var(--text-main) 10%, transparent) }
+.locked p { margin: .5rem 0 0 }
+:is(#summary, #keys-summary, [id$="-summary"]:not([id$="workspace-summary"])), .dim, .empty, th, td, dt, dd { color: var(--text-muted) }
+:is(#summary, #keys-summary, [id$="-summary"]:not([id$="workspace-summary"])) { margin-left: .5rem; font-weight: 400; letter-spacing: normal; text-transform: none; white-space: nowrap }
+:is(#summary, #keys-summary, [id$="-summary"]:not([id$="workspace-summary"])), td, dd { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace }
 .dot { margin: 0 .35rem; color: var(--text-muted) }
-#stream-status { margin-left: .5rem; font-weight: 400; letter-spacing: normal; text-transform: none }
-#stream-status[data-state="live"] { color: var(--green-11) }
-#stream-status[data-state="connecting"], #stream-status[data-state="reconnecting"] { color: var(--amber-11) }
-#stream-status[data-state="disconnected"] { color: var(--red-11) }
+:is(#stream-status, [id$="-stream-status"]) { margin-left: .5rem; font-weight: 400; letter-spacing: normal; text-transform: none }
+:is(#stream-status, [id$="-stream-status"])[data-state="live"] { color: var(--green-11) }
+:is(#stream-status, [id$="-stream-status"])[data-state="connecting"], :is(#stream-status, [id$="-stream-status"])[data-state="reconnecting"] { color: var(--amber-11) }
+:is(#stream-status, [id$="-stream-status"])[data-state="disconnected"] { color: var(--red-11) }
 .status-mark { display: inline-block; min-width: 1em; text-align: center }
 .has-tooltip { cursor: help; text-decoration: underline dotted; text-underline-offset: .2em }
 .client-location { text-decoration: none }
 #dashboard-tooltip { position: fixed; z-index: 1; width: max-content; max-width: min(28rem, calc(100vw - 1rem)); padding: .5rem .75rem; border-radius: .5rem; background: var(--background); color: var(--text-main); font-size: .8125rem; line-height: 1.4; pointer-events: none; white-space: pre-line }
 #dashboard-tooltip strong { font-weight: 700 }
 .scroll { overflow-x: auto }
-#threads { --visible-rows: 16 }
-#events { --visible-rows: 7 }
-#threads, #events { --row-height: 2.25rem; max-height: calc(var(--visible-rows) * var(--row-height)); overflow: auto; scrollbar-width: none }
-#threads::-webkit-scrollbar, #events::-webkit-scrollbar { display: none }
-#threads tr, #events tr { height: var(--row-height) }
-#threads thead, #events thead { position: sticky; top: 0; z-index: 1; background: var(--background-body) }
+:is(#threads, [id$="-threads"]) { --visible-rows: 16 }
+:is(#events, [id$="-events"]) { --visible-rows: 7 }
+:is(#threads, [id$="-threads"]), :is(#events, [id$="-events"]) { --row-height: 2.25rem; max-height: calc(var(--visible-rows) * var(--row-height)); overflow: auto; scrollbar-width: none }
+:is(#threads, [id$="-threads"])::-webkit-scrollbar, :is(#events, [id$="-events"])::-webkit-scrollbar { display: none }
+:is(#threads, [id$="-threads"]) tr, :is(#events, [id$="-events"]) tr { height: var(--row-height) }
+:is(#threads, [id$="-threads"]) thead, :is(#events, [id$="-events"]) thead { position: sticky; top: 0; z-index: 1; background: var(--background-body) }
 table { width: max-content; min-width: 100%; border-collapse: collapse; white-space: nowrap; font-variant-numeric: tabular-nums }
 tbody tr:hover { background: var(--background-alt) }
 th, td { padding: .5rem .75rem .5rem 0; text-align: left }

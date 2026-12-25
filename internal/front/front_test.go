@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"reflect"
 	"testing"
 	"time"
 )
@@ -13,8 +14,8 @@ func named(name string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, name) })
 }
 
-func fetch(address, host string) (int, string, error) {
-	request, err := http.NewRequest(http.MethodGet, "http://"+address+"/", nil)
+func fetch(target, host string) (int, string, error) {
+	request, err := http.NewRequest(http.MethodGet, "http://"+target, nil)
 	if err != nil {
 		return 0, "", err
 	}
@@ -30,7 +31,7 @@ func fetch(address, host string) (int, string, error) {
 
 func get(t *testing.T, address, host string) (int, string) {
 	t.Helper()
-	status, body, err := fetch(address, host)
+	status, body, err := fetch(address+"/", host)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,11 +50,11 @@ func TestSharedRoutesEachRequestByHost(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer shared.Close()
-	claude, err := shared.Mount("claude.example", " Other.Example ")
+	claude, err := shared.Mount("Claude", "claude.example", " Other.Example ")
 	if err != nil {
 		t.Fatal(err)
 	}
-	codex, err := shared.Mount("")
+	codex, err := shared.Mount("Codex", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +90,7 @@ func TestSharedRefusesUnclaimedHostWithoutFallback(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer shared.Close()
-	claude, err := shared.Mount("claude.example")
+	claude, err := shared.Mount("Claude", "claude.example")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,17 +106,62 @@ func TestSharedRejectsAmbiguousMounts(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer shared.Close()
-	if _, err := shared.Mount("a.example"); err != nil {
+	if _, err := shared.Mount("Claude", "a.example"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := shared.Mount("A.example"); err == nil {
+	if _, err := shared.Mount("Codex", "A.example"); err == nil {
 		t.Fatal("one host was mounted twice")
 	}
-	if _, err := shared.Mount(); err != nil {
+	if _, err := shared.Mount("claude", "b.example"); err == nil {
+		t.Fatal("one path was mounted twice")
+	}
+	if _, err := shared.Mount("Codex"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := shared.Mount(""); err == nil {
+	if _, err := shared.Mount("Other", ""); err == nil {
 		t.Fatal("two balancers were mounted without hosts")
+	}
+}
+
+func TestSharedRoutesAMountPathOnEveryHost(t *testing.T) {
+	shared, err := ListenShared("127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer shared.Close()
+	claude, err := shared.Mount("Claude", "claude.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	codex, err := shared.Mount("Codex")
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := func(name string) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, name+" "+r.URL.Path) })
+	}
+	serve(claude, seen("claude"))
+	serve(codex, seen("codex"))
+
+	for _, test := range []struct{ host, path, want string }{
+		{"claude.example", "/codex/admin", "codex /admin"},
+		{"codex.example", "/claude/admin/login", "claude /admin/login"},
+		{"codex.example", "/claude", "claude /"},
+		{"claude.example", "/codexes", "claude /codexes"},
+		{"codex.example", "/v1/models", "codex /v1/models"},
+	} {
+		_, body, err := fetch(claude.Addr()+test.path, test.host)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if body != test.want {
+			t.Errorf("%s%s reached %q, want %q", test.host, test.path, body, test.want)
+		}
+	}
+
+	want := Place{Name: "Claude", Path: "/claude", Peers: []Peer{{Name: "Codex", Path: "/codex"}}}
+	if got := claude.Place(); !reflect.DeepEqual(got, want) {
+		t.Errorf("Claude sits at %+v, want %+v", got, want)
 	}
 }
 
@@ -125,11 +171,11 @@ func TestSharedHoldsRequestsUntilEveryMountServes(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer shared.Close()
-	claude, err := shared.Mount("claude.example")
+	claude, err := shared.Mount("Claude", "claude.example")
 	if err != nil {
 		t.Fatal(err)
 	}
-	codex, err := shared.Mount()
+	codex, err := shared.Mount("Codex")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +183,7 @@ func TestSharedHoldsRequestsUntilEveryMountServes(t *testing.T) {
 
 	answered := make(chan string, 1)
 	go func() {
-		_, body, err := fetch(claude.Addr(), "claude.example")
+		_, body, err := fetch(claude.Addr()+"/", "claude.example")
 		if err != nil {
 			body = err.Error()
 		}
@@ -159,11 +205,11 @@ func TestSharedCloseReleasesMountsThatNeverServed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	claude, err := shared.Mount("claude.example")
+	claude, err := shared.Mount("Claude", "claude.example")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := shared.Mount(); err != nil {
+	if _, err := shared.Mount("Codex"); err != nil {
 		t.Fatal(err)
 	}
 	done := serve(claude, named("claude"))

@@ -198,7 +198,7 @@ func (s *server) accountLoginCallback(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte("Claude sign-in received. You can return to the balancer."))
 		return
 	}
-	http.Redirect(w, r, "/accounts", http.StatusSeeOther)
+	http.Redirect(w, r, sitePath("/accounts"), http.StatusSeeOther)
 }
 
 func minutesUntil(now, deadline time.Time) int {
