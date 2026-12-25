@@ -1,4 +1,4 @@
-# codex-balancer
+# Codex side
 
 <img width="3268" height="1438" alt="CleanShot 2026-09-15 at 11 57 29@2x" src="https://github.com/user-attachments/assets/530effd5-a001-485b-bc92-23340aadfd37" />
 
@@ -8,9 +8,7 @@ Balancing usage across several ChatGPT Codex accounts.
 
 ## Install
 
-```sh
-go install github.com/supabitapp/codex-balancer@latest
-```
+Build `balancer` as described in the [root README](../../README.md#build).
 
 ## Running the proxy
 

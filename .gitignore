@@ -1,4 +1,5 @@
 .DS_Store
+/balancer
 /claude-balancer
 /dist/
 *.test

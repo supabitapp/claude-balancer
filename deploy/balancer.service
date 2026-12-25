@@ -1,11 +1,12 @@
 [Unit]
-Description=Codex Balancer
+Description=Balancer
 After=network-online.target
 Wants=network-online.target
-Requires=codex-balancer.socket
+Requires=balancer.socket
 
 [Service]
-ExecStart=/usr/local/bin/codex-balancer server -addr 0.0.0.0:8000 -no-tui -json
+EnvironmentFile=%h/.config/balancer/env
+ExecStart=/usr/local/bin/balancer server -addr 0.0.0.0:8000 -json $BALANCER_SERVER_FLAGS
 Restart=always
 RestartSec=2
 UMask=0077

@@ -1,20 +1,18 @@
-# claude-balancer 
+# Claude side
 
 ‼️ WARNING - Don't use it, it's against TOS, and I won't be responsible for ur accounts.
 
 <img width="2428" height="1122" alt="CleanShot 2026-10-15 at 23 49 01@2x" src="https://github.com/user-attachments/assets/34f61b6f-9512-41bf-9500-a355cab63065" />
 
 
-`claude-balancer` is a Go proxy that shares Claude Messages API traffic across
-multiple authenticated accounts. It stores account state, route ownership, API
+The Claude side of `balancer` is a Go proxy that shares Claude Messages API
+traffic across multiple authenticated accounts. It stores account state, route ownership, API
 keys, and usage history in SQLite. The dashboard uses server-rendered HTML with
 HTMX and keeps the existing visual style.
 
 ## Install
 
-```sh
-go install github.com/supabitapp/claude-balancer@latest
-```
+Build `balancer` as described in the [root README](../../README.md#build).
 
 The default state database is `~/.claude-balancer/state.db`. Use `-state` on
 the relevant command when the database lives elsewhere.
@@ -217,20 +215,5 @@ admin sessions, and usage history. Keep the file and its backups private. The
 server should run behind HTTPS when it is reachable beyond loopback. Do not
 commit API keys, OAuth tokens, SSH keys, deployment hosts, or database backups.
 
-Every push to `main` runs `scripts/verify` and then `scripts/deploy-cubicle`
-from `.github/workflows/deploy.yml`. The deploy script builds a linux/amd64
-binary, uploads it to the Cubicle Box through the Cubicle API, swaps it in, and
-restarts `claude-balancer.service`. It keeps the previous binary and restores it
-unless the new one serves `/stats` within 30 seconds. The workflow reads the
-`CUBICLE_API_KEY` (write scope) and `CUBICLE_BOX` secrets from the `production`
-environment. The same variables deploy a clean local checkout.
-
-## Development
-
-Run the complete local verification suite:
-
-```sh
-./scripts/verify
-```
-
-This runs `go vet`, the race-enabled test suite, and a trimmed production build.
+Deployment and development are described in the
+[root README](../../README.md#deployment).

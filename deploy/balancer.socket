@@ -1,5 +1,5 @@
 [Unit]
-Description=Codex Balancer Socket
+Description=Balancer Socket
 
 [Socket]
 ListenStream=8000

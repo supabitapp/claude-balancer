@@ -104,6 +104,6 @@ for full values.
 request or response bodies:
 
 ```sh
-scripts/check-logs --host balancer --service claude-balancer.service
+scripts/check-logs --host balancer --service balancer.service
 scripts/check-logs --errors --since "15 minutes ago"
 ```
