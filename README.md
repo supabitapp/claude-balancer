@@ -116,6 +116,24 @@ BALANCER_SERVER_FLAGS=-claude-host claude.example.com
 Leave one side without hosts on the deployment host. The deploy script checks
 `/stats` on `127.0.0.1:8000`, which only that side answers.
 
+### First install on a host
+
+The host needs Go, `git`, passwordless `sudo`, and a lingering systemd user
+session. The script's defaults assume the `exedev` user. Each `BALANCER_*`
+variable at the top of `deploy/deploy-balancer` overrides one path or name.
+
+1. Clone this repository to `~/balancer`.
+2. Write `~/.config/balancer/env` as shown above.
+3. Give each side an API key with `balancer claude keys add` and
+   `balancer codex keys add`, or copy its state database into place. The
+   service does not start while a side has no key.
+4. Run `~/balancer/deploy/deploy-balancer`. It builds and installs the binary,
+   the units and itself as `/usr/local/bin/deploy-balancer`, then starts the
+   service.
+
+To deploy a branch other than `main`, check it out and set `BALANCER_BRANCH` to
+its name for that run.
+
 Do not commit API keys, OAuth tokens, SSH keys, deployment hosts or database
 backups.
 
