@@ -16,6 +16,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/supabitapp/claude-balancer/internal/front"
 	"github.com/supabitapp/claude-balancer/internal/logrotate"
 )
 
@@ -36,7 +37,13 @@ variable if the database contains no key records.
 Flags:
 `
 
-func serverCmd(args []string) (resultErr error) {
+// Serve runs the server command on a front the caller owns. It always
+// needs -no-tui, because the caller owns the terminal as well.
+func Serve(args []string, shared front.Server) error {
+	return serverCmd(args, shared)
+}
+
+func serverCmd(args []string, serving front.Server) (resultErr error) {
 	fs := flag.NewFlagSet("server", flag.ContinueOnError)
 	fs.Usage = func() {
 		fmt.Fprint(os.Stderr, serverHelp)
@@ -146,10 +153,13 @@ func serverCmd(args []string) (resultErr error) {
 		stats.note("account watch failed", "", err.Error())
 	})
 
-	httpServer := &http.Server{
-		Addr:              *addr,
-		Handler:           srv.routes(),
-		ReadHeaderTimeout: 30 * time.Second,
+	if serving == nil {
+		listener, err := front.Listen(*addr)
+		if err != nil {
+			return err
+		}
+		defer listener.Close()
+		serving = listener
 	}
 	shutdownDone := make(chan struct{})
 	var shutdownErr error
@@ -157,7 +167,7 @@ func serverCmd(args []string) (resultErr error) {
 	startShutdown := func() {
 		shutdownOnce.Do(func() {
 			go func() {
-				shutdownErr = drainServer(httpServer, srv, cancel)
+				shutdownErr = drainServer(serving, srv, cancel)
 				close(shutdownDone)
 			}()
 		})
@@ -166,12 +176,6 @@ func serverCmd(args []string) (resultErr error) {
 		<-signalCtx.Done()
 		startShutdown()
 	}()
-	listener, err := serverListener(*addr)
-	if err != nil {
-		return err
-	}
-	defer listener.Close()
-
 	go srv.watchPriceCatalog(ctx)
 	if *poll > 0 {
 		log.Info("loading initial Claude account limits", "accounts", pool.count())
@@ -182,29 +186,29 @@ func serverCmd(args []string) (resultErr error) {
 		go srv.watchUsage(ctx, *poll)
 	}
 
-	serving := make(chan error, 1)
+	served := make(chan error, 1)
 	go func() {
-		err := httpServer.Serve(listener)
+		err := serving.Serve(srv.routes())
 		if errors.Is(err, http.ErrServerClosed) {
 			err = nil
 		}
-		serving <- err
+		served <- err
 	}()
-	log.Info("listening", "addr", listener.Addr().String(), "accounts", pool.count(), "upstream", *upstream, "log_file", *logPath)
+	log.Info("listening", "addr", serving.Addr(), "accounts", pool.count(), "upstream", *upstream, "log_file", *logPath)
 
 	if !*plain {
-		board := dashboard{pool: pool, stats: stats, server: srv, countries: &srv.countries, addr: listener.Addr().String()}
+		board := dashboard{pool: pool, stats: stats, server: srv, countries: &srv.countries, addr: serving.Addr()}
 		if _, err := tea.NewProgram(board, tea.WithContext(signalCtx)).Run(); err != nil &&
 			!errors.Is(err, context.Canceled) {
 			return err
 		}
 		startShutdown()
-		err := <-serving
+		err := <-served
 		<-shutdownDone
 		return errors.Join(err, shutdownErr)
 	}
 
-	err = <-serving
+	err = <-served
 	if signalCtx.Err() != nil {
 		<-shutdownDone
 		err = errors.Join(err, shutdownErr)
@@ -212,7 +216,7 @@ func serverCmd(args []string) (resultErr error) {
 	return err
 }
 
-func drainServer(httpServer *http.Server, srv *server, cancel context.CancelFunc) error {
+func drainServer(httpServer interface{ Shutdown(context.Context) error }, srv *server, cancel context.CancelFunc) error {
 	shutdown, stop := context.WithTimeout(context.Background(), 10*time.Second)
 	defer stop()
 	srv.admission.beginDrain()
