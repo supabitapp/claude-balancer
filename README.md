@@ -75,17 +75,20 @@ already includes `/v1`.
    A dedicated key from `claude-balancer keys add supaterm` can be revoked
    separately. Like any client key, it also authorizes proxy requests.
 
-`GET /v1/quota` returns version 1 JSON with an opaque ID and a short
-fingerprint label for each account, including paused accounts. Supaterm shows
-the cached five-hour, weekly, and Fable weekly usage percentages and any
-known reset times. A measured zero appears as 0% used. Unknown and expired
+`GET /v1/quota` returns version 1 JSON for every account, including paused accounts.
+Each account has a stable, opaque ID and a masked email label such as
+`a***x@***.com`. When labels match, the balancer appends the first six
+characters of the ID. Accounts without a usable email keep a short fingerprint label.
+
+Supaterm shows the cached five-hour, weekly, and Fable weekly usage
+percentages and any known reset times. A measured zero appears as 0% used. Unknown and expired
 windows stay absent until the balancer observes fresh usage, so accounts can
 appear with no windows after startup. If an account needs sign-in, polling
 stops and its last readings can stay visible until their reset times.
 
-To match a label to a local account, take the first eight hex digits of the
-SHA-256 hash of its `id` from `claude-balancer accounts list -json`. Hash the
-ID exactly as shown, without quotes or a trailing newline.
+To match a fingerprint label to a local account, take the first eight hex
+digits of the SHA-256 hash of its `id` from `claude-balancer accounts list -json`.
+Hash the ID exactly as shown, without quotes or a trailing newline.
 
 Reading quotas never triggers an upstream refresh. This source provides no
 admin or reset actions and does not associate accounts with a specific
