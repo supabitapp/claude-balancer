@@ -82,8 +82,8 @@ func TestQuotaCachedAccounts(t *testing.T) {
 			t.Fatalf("status = %d, headers = %v", w.Code, w.Header())
 		}
 		expected := fmt.Sprintf(`{"version":1,"accounts":[
-			{"id":"9e5f715eec66390609cce1cb110ab12d","label":"Account 9e5f715e","windows":[]},
-			{"id":"bc50d1cd1980a408e543fc11801e02fb","label":"Account bc50d1cd","windows":[
+			{"id":"9e5f715eec66390609cce1cb110ab12d","label":"p***e@***.com·9e5f71","windows":[]},
+			{"id":"bc50d1cd1980a408e543fc11801e02fb","label":"p***e@***.com·bc50d1","windows":[
 				{"id":"five_hour","kind":"session","label":"5 hours","usedPercent":0,"resetsAt":"2099-01-02T03:04:05.123456Z"},
 				{"id":"seven_day","kind":"weekly","label":"Weekly","usedPercent":%g},
 				{"id":"seven_day_fable","kind":"weekly","label":"Fable weekly","usedPercent":100,"resetsAt":"2099-01-02T04:04:05.123456Z"}
@@ -122,6 +122,29 @@ func TestQuotaInvalidReadings(t *testing.T) {
 		got := candidate.quota(now).Windows
 		if len(got) != 1 || got[0].ID != "seven_day" || got[0].UsedPercent != 0 {
 			t.Fatalf("windows for %+v = %+v", invalid, got)
+		}
+	}
+}
+
+func TestQuotaAccountLabels(t *testing.T) {
+	known := testAccount("alex", 0)
+	unknown := testAccount("unknown", 0)
+	unknown.IDToken = `{"account_id":"unknown"}`
+	malformed := testAccount("malformed", 0)
+	malformed.IDToken = `{"account_id":"malformed","email":"invalid"}`
+	s := newTestServer(t, []*Account{known, unknown, malformed})
+	w := httptest.NewRecorder()
+	s.routes().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/v1/quota", nil))
+	var out quotaResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || len(out.Accounts) != 3 {
+		t.Fatalf("quota = %s, error = %v", w.Body, err)
+	}
+	if got := out.Accounts[2].Label; got != "a***x@***.com" {
+		t.Fatalf("masked label = %q", got)
+	}
+	for _, entry := range out.Accounts[:2] {
+		if entry.Label != "Account "+entry.ID[:8] {
+			t.Fatalf("fallback label = %q", entry.Label)
 		}
 	}
 }
